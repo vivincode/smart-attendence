@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Smart Attendance</string>
+    <string name="classroom_node">Classroom ECE-C</string>
+    <string name="mark_attendance">MARK ATTENDANCE</string>
+    <string name="attendance_marked">Attendance Marked Successfully</string>
+    <string name="biometric_title">Biometric Authentication</string>
+    <string name="biometric_desc">Verify fingerprint or face to mark classroom attendance</string>
+    <string name="local_network_status">LOCAL CLASSROOM NETWORK</string>
+</resources>
