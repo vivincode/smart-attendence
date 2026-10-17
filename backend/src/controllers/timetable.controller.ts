@@ -134,4 +134,33 @@ export class TimetableController {
       res.status(500).json({ success: false, message: err.message });
     }
   }
+
+  static getDiff(req: Request, res: Response): void {
+    try {
+      const classId = (req.query.classId as string) || req.user?.classId || 'class-ece-c';
+      const oldVersionId = req.query.oldVersionId as string | undefined;
+      const newVersionId = req.query.newVersionId as string | undefined;
+      const diff = TimetableService.getDiff(classId, oldVersionId, newVersionId);
+      res.status(200).json({ success: true, data: diff });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  static importTimetable(req: Request, res: Response): void {
+    try {
+      const classId = req.body.classId || req.user?.classId || 'class-ece-c';
+      const userId = req.user?.userId || 'usr-tutor-001';
+      const { csvText, rows, notes } = req.body;
+
+      const result = TimetableService.importTimetable(classId, { csvText, rows, notes }, userId);
+      res.status(200).json({
+        success: true,
+        message: `Successfully validated and saved ${result.importedCount} timetable entries to draft.`,
+        data: result
+      });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
 }

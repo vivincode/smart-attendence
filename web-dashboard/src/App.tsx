@@ -17,9 +17,9 @@ const ProtectedRoute: React.FC<{
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="flex items-center gap-3 text-slate-600 font-medium">
-          <div className="w-5 h-5 border-2 border-sky-600 border-t-transparent rounded-full animate-spin"></div>
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="flex items-center gap-3 text-slate-300 font-medium">
+          <div className="w-5 h-5 border-2 border-sky-500 border-t-transparent rounded-full animate-spin"></div>
           <span>Connecting to Classroom Local Gateway...</span>
         </div>
       </div>
@@ -39,7 +39,7 @@ const ProtectedRoute: React.FC<{
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50">
+    <div className="min-h-screen flex flex-col">
       <Navbar />
       <main className="flex-1 pb-12">{children}</main>
     </div>

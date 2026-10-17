@@ -44,4 +44,32 @@ export class TimeController {
       res.status(400).json({ success: false, message: err.message });
     }
   }
+
+  /**
+   * POST /api/time/demo-mode
+   * Toggles Demo Mode simulation speed (1 real min = 10 simulated mins)
+   */
+  static setDemoMode(req: Request, res: Response): void {
+    try {
+      const { enabled, speed, startTime } = req.body;
+      const userId = req.user?.userId || 'admin';
+
+      const timeData = TimeService.setDemoMode({
+        enabled: Boolean(enabled),
+        speed: speed ? Number(speed) : 10,
+        startTime,
+        userId
+      });
+
+      res.status(200).json({
+        success: true,
+        message: timeData.demoMode
+          ? `Demo Mode ACTIVE (${timeData.simulationSpeed}x speed)`
+          : 'Demo Mode DISABLED (normal classroom clock)',
+        ...timeData
+      });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
 }

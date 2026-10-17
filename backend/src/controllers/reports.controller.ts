@@ -15,6 +15,30 @@ export class ReportsController {
     }
   }
 
+  static getWeeklyReport(req: Request, res: Response): void {
+    try {
+      const endDate = (req.query.date as string) || getTodayDateString();
+      const classId = (req.query.classId as string) || 'class-ece-c';
+
+      const data = ReportService.getWeeklyReport(classId, endDate);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  static getHeatmap(req: Request, res: Response): void {
+    try {
+      const date = (req.query.date as string) || getTodayDateString();
+      const classId = (req.query.classId as string) || 'class-ece-c';
+
+      const data = ReportService.getClassHeatmap(classId, date);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
   static getStudentReport(req: Request, res: Response): void {
     try {
       const studentId = req.query.studentId as string;

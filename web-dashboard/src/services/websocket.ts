@@ -8,9 +8,10 @@ class WebSocketClient {
 
   connect() {
     this.isExplicitlyClosed = false;
+    const wsEnvUrl = import.meta.env.VITE_WS_URL;
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.hostname || 'localhost';
-    const url = `${protocol}//${host}:5000/ws`;
+    const url = wsEnvUrl || `${protocol}//${host}:5000/ws`;
 
     try {
       this.ws = new WebSocket(url);

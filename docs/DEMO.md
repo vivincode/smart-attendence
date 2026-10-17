@@ -43,7 +43,7 @@ This guide details the complete **16-Step Verification Scenario** showcasing all
 
 #### Step 3: Biometric Authentication Prompt
 1. Tap the primary action button: **"Mark Attendance with Biometrics"**.
-2. **On Android**: The OS summons the native `BiometricPrompt` dialog (Fingerprint / Face Unlock).
+2. **On Android**: The OS summons the native `BiometricPrompt` dialog (`Verify Attendance`).
 3. **On Web Dashboard**: A modal simulates the hardware biometric verification handshake.
 4. Provide biometric authentication. The device hardware enclave verifies the user locally.
 5. **Verification**: No raw biometric template leaves the hardware enclave; the client receives a cryptographic approval token.

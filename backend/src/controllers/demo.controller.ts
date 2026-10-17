@@ -82,25 +82,48 @@ export class DemoController {
   static resetDemo(req: Request, res: Response): void {
     try {
       const today = getTodayDateString();
-      const sessionId = `session-today-class-ece-c-p2`;
+      let session = db.prepare(`
+        SELECT * FROM attendance_sessions
+        WHERE class_id = 'class-ece-c' AND date = ? AND period_number = 2
+      `).get(today) as any;
 
-      // Delete attendance records for this session
-      db.prepare('DELETE FROM attendance_records WHERE attendance_session_id = ?').run(sessionId);
+      let sessionId = session ? session.id : `session-today-class-ece-c-p2`;
 
-      // Reset session to ACTIVE
+      if (!session) {
+        db.prepare(`
+          INSERT INTO attendance_sessions (
+            id, class_id, subject_id, teacher_id, date, period_number,
+            timetable_version_id, status, started_at, active_window, created_at
+          ) VALUES (?, 'class-ece-c', 'sub-ec301', 't-001', ?, 2, 'tv-v1-eccc', 'ACTIVE', datetime('now', '-10 minutes'), 'BOTH', datetime('now'))
+        `).run(sessionId, today);
+      } else {
+        db.prepare(`
+          UPDATE attendance_sessions
+          SET status = 'ACTIVE', started_at = datetime('now', '-10 minutes'), closed_at = NULL, active_window = 'BOTH'
+          WHERE id = ?
+        `).run(sessionId);
+      }
+
+      // Delete attendance records for this session or matching class/date/period
       db.prepare(`
-        UPDATE attendance_sessions
-        SET status = 'ACTIVE', started_at = datetime('now', '-10 minutes'), closed_at = NULL
-        WHERE id = ?
-      `).run(sessionId);
+        DELETE FROM attendance_records 
+        WHERE attendance_session_id = ? 
+           OR (class_id = 'class-ece-c' AND date = ? AND period = 2)
+      `).run(sessionId, today);
 
       // Re-seed 42 students (25EC002 to 25EC043), leaving 25EC001 unmarked
       const insertRecord = db.prepare(`
         INSERT INTO attendance_records (
           id, student_id, class_id, subject_id, teacher_id,
           date, period, timestamp, status, authentication_method,
+          first_session, second_session, timestamp_first, timestamp_second, final_status,
           timetable_version_id, attendance_session_id
-        ) VALUES (@id, @student_id, @class_id, @subject_id, @teacher_id, @date, @period, @timestamp, @status, @authentication_method, @timetable_version_id, @attendance_session_id)
+        ) VALUES (
+          @id, @student_id, @class_id, @subject_id, @teacher_id,
+          @date, @period, @timestamp, @status, @authentication_method,
+          'VERIFIED', 'VERIFIED', @timestamp, @timestamp, 'PRESENT',
+          @timetable_version_id, @attendance_session_id
+        )
       `);
 
       for (let i = 2; i <= 43; i++) {
@@ -108,7 +131,7 @@ export class DemoController {
         const stu = db.prepare('SELECT id, student_id FROM students WHERE student_id = ?').get(`25EC${codeNum}`) as any;
         if (stu) {
           insertRecord.run({
-            id: `att-today-p2-${stu.student_id}`,
+            id: `att-${today}-p2-${stu.student_id}`,
             student_id: stu.id,
             class_id: 'class-ece-c',
             subject_id: 'sub-ec301',

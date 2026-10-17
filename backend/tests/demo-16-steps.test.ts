@@ -19,16 +19,16 @@ describe('16-Step End-to-End Demonstration Scenario', () => {
   // Phase 1: Student Biometric Attendance & Teacher Real-Time Roster
   // ----------------------------------------------------------------------
 
-  test('Step 1: Student Login (25EC001)', async () => {
+  test('Step 1: Student Login (25EC001 / 715526106119)', async () => {
     const res = await request(app)
       .post('/api/auth/login')
-      .send({ username: '25EC001', password: 'Demo@123' });
+      .send({ username: '715526106119', password: 'Demo@123' });
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.user.role).toBe('STUDENT');
-    expect(res.body.user.username).toBe('25EC001');
-    expect(res.body.user.name).toBe('Aarav Sharma');
+    expect(res.body.user.username).toBe('715526106119');
+    expect(res.body.user.name).toBe('Ritika S');
     expect(res.body.token).toBeDefined();
     studentToken = res.body.token;
   });
@@ -43,7 +43,7 @@ describe('16-Step End-to-End Demonstration Scenario', () => {
     const session = res.body.data.session;
     expect(session.period_number).toBe(2);
     expect(session.status).toBe('ACTIVE');
-    expect(res.body.data.counts.total).toBe(58);
+    expect(res.body.data.counts.total).toBe(59);
     expect(res.body.data.counts.present).toBe(42); // Initial seeded count
     currentSessionId = session.id;
   });
@@ -76,21 +76,21 @@ describe('16-Step End-to-End Demonstration Scenario', () => {
 
     expect(sessionRes.status).toBe(200);
     expect(sessionRes.body.data.counts.present).toBe(43);
-    expect(sessionRes.body.data.counts.percentage).toBe(74);
+    expect(sessionRes.body.data.counts.percentage).toBe(73);
   });
 
-  test('Step 6: Live Student Roster Inspection (25EC001 marked PRESENT)', async () => {
+  test('Step 6: Live Student Roster Inspection (715526106119 marked PRESENT)', async () => {
     const reportRes = await request(app)
       .get('/api/reports/daily?classId=class-ece-c')
       .set('Authorization', `Bearer ${teacherToken}`);
 
     expect(reportRes.status).toBe(200);
-    // Directly check DB record for student 25EC001
+    // Directly check DB record for student 715526106119
     const record = db.prepare(`
       SELECT ar.*, s.student_id as roll_number
       FROM attendance_records ar
       JOIN students s ON s.id = ar.student_id
-      WHERE s.student_id = '25EC001' AND ar.period = 2
+      WHERE s.student_id = '715526106119' AND ar.period = 2
     `).get() as any;
 
     expect(record).toBeDefined();
@@ -114,7 +114,7 @@ describe('16-Step End-to-End Demonstration Scenario', () => {
     // Attempting to mark attendance when paused must fail
     const anotherStudent = await request(app)
       .post('/api/auth/login')
-      .send({ username: '25EC002', password: 'Demo@123' });
+      .send({ username: '715526106120', password: 'Demo@123' });
 
     const markRes = await request(app)
       .post('/api/attendance')

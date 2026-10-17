@@ -93,14 +93,14 @@ describe('Smart Attendance System - Comprehensive Upgrade Test Suite', () => {
         .set('Authorization', `Bearer ${studentToken}`)
         .send({
           period: 3,
-          authenticationMethod: 'FACE_VERIFICATION'
+          authenticationMethod: 'BIOMETRIC'
         });
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data.status).toBe('PRESENT');
       expect(res.body.data.mode).toBe('Manual Override');
-      expect(res.body.data.authenticationMethod).toBe('FACE_VERIFICATION');
+      expect(res.body.data.authenticationMethod).toBe('BIOMETRIC');
     });
 
     it('should reject duplicate attendance marking for student in same session', async () => {
@@ -109,7 +109,7 @@ describe('Smart Attendance System - Comprehensive Upgrade Test Suite', () => {
         .set('Authorization', `Bearer ${studentToken}`)
         .send({
           period: 3,
-          authenticationMethod: 'FACE_VERIFICATION'
+          authenticationMethod: 'BIOMETRIC'
         });
 
       expect(res.status).toBe(400);
@@ -169,14 +169,147 @@ describe('Smart Attendance System - Comprehensive Upgrade Test Suite', () => {
       expect(Array.isArray(res.body.data)).toBe(true);
     });
 
-    it('should export filtered attendance records as CSV with attachment header', async () => {
+    it('should export filtered attendance records as CSV with exact 6-column header', async () => {
       const res = await request(app)
         .get('/api/reports/export/csv?classId=class-ece-c&status=PRESENT');
 
       expect(res.status).toBe(200);
       expect(res.header['content-type']).toContain('text/csv');
       expect(res.header['content-disposition']).toContain('attachment');
-      expect(res.text).toContain('Date,Period,Student ID,Name');
+      expect(res.text).toContain('Serial No,Name,Register No,Class,First Session Attendance,Second Session Attendance');
+    });
+
+    it('should return Class Attendance Heatmap (Student x P1..P8) via GET /api/reports/heatmap', async () => {
+      const res = await request(app)
+        .get('/api/reports/heatmap?classId=class-ece-c')
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.periods.length).toBe(8);
+      expect(res.body.data.students.length).toBe(59);
+    });
+
+    it('should return Weekly Attendance Report via GET /api/reports/weekly', async () => {
+      const res = await request(app)
+        .get('/api/reports/weekly?classId=class-ece-c')
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.students.length).toBe(59);
+    });
+  });
+
+  describe('4. Two-Stage Attendance (First Session & Second Session) & Device Binding', () => {
+    let p4StudentToken: string;
+
+    it('should bind student device on login and reject login from a different device until reset', async () => {
+      const login1 = await request(app)
+        .post('/api/auth/login')
+        .send({ username: '25EC045', password: 'Demo@123', deviceId: 'ANDROID-DEV-045-A' });
+
+      expect(login1.status).toBe(200);
+      expect(login1.body.user.boundDeviceId).toBe('ANDROID-DEV-045-A');
+      p4StudentToken = login1.body.token;
+
+      // Attempt login from another device
+      const login2 = await request(app)
+        .post('/api/auth/login')
+        .send({ username: '25EC045', password: 'Demo@123', deviceId: 'ANDROID-DEV-045-B' });
+
+      expect(login2.status).toBe(403);
+      expect(login2.body.errorCode).toBe('DEVICE_MISMATCH');
+
+      // Admin resets device binding
+      const resetRes = await request(app)
+        .post('/api/admin/students/25EC045/reset-device')
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(resetRes.status).toBe(200);
+
+      // Now login from new device succeeds
+      const login3 = await request(app)
+        .post('/api/auth/login')
+        .send({ username: '25EC045', password: 'Demo@123', deviceId: 'ANDROID-DEV-045-B' });
+      expect(login3.status).toBe(200);
+      p4StudentToken = login3.body.token;
+    });
+
+    it('should verify two-stage biometric attendance (First -> Second -> PRESENT)', async () => {
+      // Activate Period 4 First Session window
+      await request(app)
+        .post('/api/attendance/manual/activate')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ classId: 'class-ece-c', periodNumber: 4, durationMinutes: 5, sessionWindow: 'FIRST' });
+
+      // Mark First Session
+      const firstRes = await request(app)
+        .post('/api/attendance/first-session')
+        .set('Authorization', `Bearer ${p4StudentToken}`)
+        .send({ period: 4, authenticationMethod: 'BIOMETRIC', deviceId: 'ANDROID-DEV-045-B' });
+
+      expect(firstRes.status).toBe(200);
+      expect(firstRes.body.data.firstSession).toBe('VERIFIED');
+      expect(firstRes.body.data.secondSession).toBe('NOT_VERIFIED');
+      expect(firstRes.body.data.finalStatus).toBe('FIRST_SESSION_VERIFIED');
+
+      // Activate Period 4 Second Session window
+      await request(app)
+        .post('/api/attendance/manual/activate')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ classId: 'class-ece-c', periodNumber: 4, durationMinutes: 5, sessionWindow: 'SECOND' });
+
+      // Mark Second Session -> Final Status transitions to PRESENT!
+      const secondRes = await request(app)
+        .post('/api/attendance/second-session')
+        .set('Authorization', `Bearer ${p4StudentToken}`)
+        .send({ period: 4, authenticationMethod: 'BIOMETRIC', deviceId: 'ANDROID-DEV-045-B' });
+
+      expect(secondRes.status).toBe(200);
+      expect(secondRes.body.data.firstSession).toBe('VERIFIED');
+      expect(secondRes.body.data.secondSession).toBe('VERIFIED');
+      expect(secondRes.body.data.finalStatus).toBe('PRESENT');
+    });
+
+    it('should require a mandatory reason for manual attendance override and log to audit', async () => {
+      // Missing reason should fail with 400
+      const failRes = await request(app)
+        .post('/api/attendance/manual/mark')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ studentId: '25EC046', periodNumber: 4, status: 'EXCUSED', reason: '' });
+      expect(failRes.status).toBe(400);
+
+      // With valid reason should succeed
+      const okRes = await request(app)
+        .post('/api/attendance/manual/mark')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          studentId: '25EC046',
+          periodNumber: 4,
+          status: 'EXCUSED',
+          reason: 'Representing college in IEEE robotics symposium'
+        });
+
+      expect(okRes.status).toBe(200);
+      expect(okRes.body.data.finalStatus).toBe('EXCUSED');
+    });
+
+    it('should import timetable CSV and return diff preview', async () => {
+      const csvText = [
+        'day,period,subject_code,teacher_id,room',
+        'Monday,1,EC305,TEACHER005,ECE-302',
+        'Tuesday,2,EC304,TEACHER004,ECE-302'
+      ].join('\n');
+
+      const importRes = await request(app)
+        .post('/api/timetable/import')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ classId: 'class-ece-c', csvText, notes: 'CSV Import Test' });
+
+      expect(importRes.status).toBe(200);
+      expect(importRes.body.data.valid).toBe(true);
+      expect(importRes.body.data.importedCount).toBe(2);
+      expect(importRes.body.data.diff).toBeDefined();
     });
   });
 });

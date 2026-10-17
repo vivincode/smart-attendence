@@ -1,13 +1,16 @@
 package com.smartattendance.app
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -18,20 +21,40 @@ import com.smartattendance.app.ui.theme.SmartAttendanceTheme
 import com.smartattendance.app.ui.viewmodels.AttendanceViewModel
 import com.smartattendance.app.ui.viewmodels.AuthViewModel
 import com.smartattendance.app.ui.viewmodels.TimetableViewModel
-import com.smartattendance.app.ui.viewmodels.MarkAttendanceUiState
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var promptManager: BiometricPromptManager
+    private val biometricPromptManager by lazy {
+        BiometricPromptManager(this)
+    }
+
+    private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        promptManager = BiometricPromptManager(this)
 
         val app = application as SmartAttendanceApp
         val authViewModel = AuthViewModel(app.repository)
         val attendanceViewModel = AttendanceViewModel(app.repository)
         val timetableViewModel = TimetableViewModel(app.repository)
+
+        // Automatically sync mobile time to ESP32 as soon as phone connects to ESP32 Wi-Fi
+        try {
+            val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val wifiRequest = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .build()
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    super.onAvailable(network)
+                    attendanceViewModel.checkNetworkAndLoad()
+                }
+            }
+            wifiNetworkCallback = callback
+            connectivityManager.registerNetworkCallback(wifiRequest, callback)
+        } catch (_: Exception) {
+            // Ignore if network callback registration fails
+        }
 
         setContent {
             SmartAttendanceTheme {
@@ -39,21 +62,18 @@ class MainActivity : AppCompatActivity() {
                     authViewModel = authViewModel,
                     attendanceViewModel = attendanceViewModel,
                     timetableViewModel = timetableViewModel,
-                    onTriggerBiometricLogin = { onLoginSuccess ->
-                        promptManager.showBiometricPrompt(
-                            title = "Biometric Quick Login",
-                            subtitle = "Log into classroom student portal",
-                            description = "Scan your fingerprint or verify Face ID",
-                            onResult = { result ->
-                                if (result is BiometricPromptManager.BiometricResult.AuthenticationSuccess) {
-                                    authViewModel.login("25EC001", "Demo@123")
-                                    onLoginSuccess()
-                                }
-                            }
-                        )
-                    }
+                    biometricPromptManager = biometricPromptManager
                 )
             }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try {
+            val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            wifiNetworkCallback?.let { connectivityManager.unregisterNetworkCallback(it) }
+        } catch (_: Exception) {
         }
     }
 }
@@ -63,7 +83,7 @@ fun AppNavHost(
     authViewModel: AuthViewModel,
     attendanceViewModel: AttendanceViewModel,
     timetableViewModel: TimetableViewModel,
-    onTriggerBiometricLogin: (() -> Unit) -> Unit
+    biometricPromptManager: BiometricPromptManager
 ) {
     val navController = rememberNavController()
 
@@ -84,37 +104,10 @@ fun AppNavHost(
         composable(Screen.Login.route) {
             LoginScreen(
                 viewModel = authViewModel,
-                onLoginSuccess = { biometricEnabled ->
-                    if (!biometricEnabled) {
-                        navController.navigate(Screen.BiometricSetup.route) {
-                            popUpTo(Screen.Login.route) { inclusive = true }
-                        }
-                    } else {
-                        navController.navigate(Screen.Home.route) {
-                            popUpTo(Screen.Login.route) { inclusive = true }
-                        }
-                    }
-                },
-                onBiometricLoginClick = {
-                    onTriggerBiometricLogin {
-                        navController.navigate(Screen.Home.route) {
-                            popUpTo(Screen.Login.route) { inclusive = true }
-                        }
-                    }
-                }
-            )
-        }
-
-        composable(Screen.BiometricSetup.route) {
-            BiometricSetupScreen(
-                onEnableBiometric = {
+                onLoginSuccess = {
+                    attendanceViewModel.checkNetworkAndLoad()
                     navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.BiometricSetup.route) { inclusive = true }
-                    }
-                },
-                onSkip = {
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.BiometricSetup.route) { inclusive = true }
+                        popUpTo(Screen.Login.route) { inclusive = true }
                     }
                 }
             )
@@ -144,54 +137,37 @@ fun AppNavHost(
         composable(Screen.MarkAttendance.route) {
             MarkAttendanceScreen(
                 attendanceViewModel = attendanceViewModel,
+                biometricPromptManager = biometricPromptManager,
                 onNavigateBack = { navController.popBackStack() },
-                onNavigateToFaceVerification = { navController.navigate(Screen.FaceVerification.route) },
-                onAttendanceSuccess = { subject, period, time, authMethod ->
+                onAttendanceSuccess = { _, _, _, _ ->
                     navController.navigate(Screen.AttendanceSuccess.route) {
                         popUpTo(Screen.MarkAttendance.route) { inclusive = true }
                     }
                 }
-            )
-        }
-
-        composable(Screen.FaceVerification.route) {
-            val sessionData by attendanceViewModel.currentSession.collectAsState()
-            val studentId by attendanceViewModel.studentId.collectAsState()
-            val markState by attendanceViewModel.markState.collectAsState()
-            val activePeriod = sessionData?.periodNumber ?: 2
-            val subjectName = sessionData?.session?.subject_name ?: "Electronic Circuits"
-
-            LaunchedEffect(markState) {
-                if (markState is MarkAttendanceUiState.Success) {
-                    navController.navigate(Screen.AttendanceSuccess.route) {
-                        popUpTo(Screen.MarkAttendance.route) { inclusive = true }
-                    }
-                }
-            }
-
-            FaceVerificationScreen(
-                studentId = studentId,
-                period = activePeriod,
-                subjectName = subjectName,
-                onFaceVerified = {
-                    attendanceViewModel.markAttendance(
-                        targetStudentId = studentId,
-                        period = activePeriod,
-                        subjectCode = sessionData?.session?.subject_code,
-                        authMethod = "FACE_VERIFICATION"
-                    )
-                },
-                onCancel = { navController.popBackStack() }
             )
         }
 
         composable(Screen.AttendanceSuccess.route) {
             val result = attendanceViewModel.latestSuccessResult
+            val showDisconnectPrompt by attendanceViewModel.showWifiDisconnectDialog.collectAsState()
+            val sessionWindow = if (result?.firstSession == "VERIFIED" && result.secondSession == "VERIFIED") {
+                "BOTH SESSIONS"
+            } else if (result?.firstSession == "VERIFIED") {
+                "FIRST SESSION (Start Window)"
+            } else if (result?.secondSession == "VERIFIED") {
+                "SECOND SESSION (End Window)"
+            } else {
+                "ACTIVE WINDOW"
+            }
             AttendanceSuccessScreen(
-                subject = result?.subjectName ?: "Electronic Circuits",
-                period = result?.period ?: 2,
-                time = result?.timestamp ?: "10:15:32 AM",
-                authMethod = result?.authenticationMethod ?: "Biometric (Device Verified)",
+                studentCode = result?.studentCode ?: "ECE-STUDENT",
+                subject = result?.subjectName ?: "Class Session",
+                period = result?.period ?: 0,
+                time = result?.timestamp ?: "--:--:--",
+                sessionWindow = sessionWindow,
+                authMethod = result?.authenticationMethod ?: "CRYPTO_BIOMETRIC",
+                showDisconnectPrompt = showDisconnectPrompt,
+                onDismissDisconnectPrompt = { attendanceViewModel.dismissWifiDisconnectDialog() },
                 onNavigateHome = {
                     navController.navigate(Screen.Home.route) {
                         popUpTo(Screen.Home.route) { inclusive = true }
@@ -224,6 +200,7 @@ fun AppNavHost(
         composable(Screen.Profile.route) {
             ProfileScreen(
                 authViewModel = authViewModel,
+                attendanceViewModel = attendanceViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }

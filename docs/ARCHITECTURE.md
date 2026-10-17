@@ -90,7 +90,7 @@ Clients dynamically monitor connection reachability and distinguish three distin
 
 ### 3.1 Zero Raw Biometric Storage
 Biometric authentication adheres to modern hardware isolation principles:
-1. **Device-Enclave Processing**: The Android app invokes `androidx.biometric.BiometricPrompt`. Biometric matching (fingerprint, facial template) is performed strictly inside the hardware **Trusted Execution Environment (TEE)** or **Secure Element (StrongBox)**.
+1. **Device-Enclave Processing**: The Android app invokes `androidx.biometric.BiometricPrompt`. Biometric matching is performed strictly inside the hardware **Trusted Execution Environment (TEE)** or **Secure Element (StrongBox)**.
 2. **Zero Biometric Transmission**: No raw biometric templates, images, or minutiae are ever transmitted across the network or stored in the database.
 3. **Database Representation**: The database records only `biometric_enabled = 1` and the audit method `authentication_method = 'BIOMETRIC'`.
 
@@ -105,7 +105,7 @@ sequenceDiagram
 
     Student->>UI: Taps "Mark Attendance"
     UI->>BP: Request Hardware Biometric Auth
-    BP->>Student: Sensor Prompt (Fingerprint/Face)
+    BP->>Student: Native Biometric Prompt
     Student->>BP: Biometric Input
     BP-->>UI: Authentication Result (Success)
     Note over UI,BP: Raw biometric data never leaves TEE

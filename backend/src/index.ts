@@ -4,7 +4,7 @@ import cors from 'cors';
 import path from 'path';
 import { initDatabase } from './database/db';
 import { initWebSocketServer } from './websocket/ws.server';
-import { detectLocalNetwork } from './middleware/auth.middleware';
+import { detectLocalNetwork, authenticate } from './middleware/auth.middleware';
 
 // Routes
 import authRoutes from './routes/auth.routes';
@@ -16,7 +16,10 @@ import esp32Routes from './routes/esp32.routes';
 import demoRoutes from './routes/demo.routes';
 import adminRoutes from './routes/admin.routes';
 import timeRoutes from './routes/time.routes';
+import deviceRoutes from './routes/device.routes';
 import { ESP32Controller } from './controllers/esp32.controller';
+import { AdminController } from './controllers/admin.controller';
+import { AttendanceController } from './controllers/attendance.controller';
 
 const app = express();
 const server = http.createServer(app);
@@ -45,15 +48,20 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-// ESP32 Direct Gateway Endpoints (as defined in Section 16 & Section 26)
+// ESP32 Direct Gateway Endpoints (as defined in Section 16 & Section 25)
 app.get('/api/health', ESP32Controller.getHealth);
 app.get('/api/current-period', ESP32Controller.getCurrentPeriod);
 app.get('/api/timetable/summary', ESP32Controller.getTimetableSummary);
 app.get('/api/dashboard', ESP32Controller.getDashboardSummary);
+app.get('/api/periods', AdminController.getPeriods);
+app.get('/api/audit', authenticate, AdminController.getAuditLogs);
+app.post('/api/session/activate', authenticate, AttendanceController.activateManualSession);
+app.post('/api/session/close', authenticate, AttendanceController.closeManualSession);
 
 // Standard REST API Routes
 app.use('/api/time', timeRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/device', deviceRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/timetable', timetableRoutes);
 app.use('/api/students', studentsRoutes);
@@ -62,8 +70,17 @@ app.use('/api/esp32', esp32Routes);
 app.use('/api/demo', demoRoutes);
 app.use('/api/admin', adminRoutes);
 
-// Root health & status
+// Serve built Web Admin Dashboard static assets if present
+const dashboardDistPath = path.resolve(__dirname, '../../web-dashboard/dist');
+app.use('/assets', express.static(path.join(dashboardDistPath, 'assets')));
+
+// Root health & status (or Web Admin Dashboard when opened in a browser)
 app.get('/', (req: Request, res: Response) => {
+  const accept = req.headers.accept || '';
+  if (accept.includes('text/html')) {
+    res.sendFile(path.join(dashboardDistPath, 'index.html'));
+    return;
+  }
   res.json({
     name: 'Smart Attendance System - Classroom Local Node',
     status: 'ONLINE',
@@ -72,6 +89,11 @@ app.get('/', (req: Request, res: Response) => {
     version: '1.0.0',
     classroom: 'ECE-C'
   });
+});
+
+// SPA routes for Admin Dashboard (/admin, /login, /teacher, /tutor, /student)
+app.get(['/admin', '/login', '/teacher', '/tutor', '/student'], (req: Request, res: Response) => {
+  res.sendFile(path.join(dashboardDistPath, 'index.html'));
 });
 
 // Central 404 Handler

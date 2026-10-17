@@ -31,11 +31,22 @@ interface ApiService {
     suspend fun getTime(): Response<Esp32TimeResponse>
 
     /**
+     * POST /api/time/sync
+     * Automatically push mobile device local date/time to ESP32 upon Wi-Fi connection
+     */
+    @POST("time/sync")
+    suspend fun syncTime(
+        @Body request: Esp32TimeSyncRequest
+    ): Response<Esp32TimeResponse>
+
+    /**
      * GET /api/current-period
      * Fetches current academic period, subject, room, teacher, and attendance stats
      */
     @GET("current-period")
-    suspend fun getCurrentPeriod(): Response<Esp32CurrentPeriodResponse>
+    suspend fun getCurrentPeriod(
+        @Query("studentId") studentId: String? = null
+    ): Response<Esp32CurrentPeriodResponse>
 
     /**
      * GET /api/timetable
@@ -46,7 +57,7 @@ interface ApiService {
 
     /**
      * GET /api/students
-     * Fetches roster of all 58 students in class ECE-C
+     * Fetches roster of all 59 students in class ECE-C
      */
     @GET("students")
     suspend fun getStudents(): Response<Esp32StudentsResponse>
@@ -55,10 +66,20 @@ interface ApiService {
      * POST /api/attendance
      * Submits biometric attendance directly to ESP32.
      * Contains ONLY studentId and authenticationMethod: "BIOMETRIC".
-     * Zero fingerprint or face data is ever transmitted.
+     * Zero biometric templates are ever transmitted.
      */
     @POST("attendance")
     suspend fun markAttendance(
+        @Body request: Esp32MarkAttendanceRequest
+    ): Response<Esp32AttendanceResponse>
+
+    @POST("attendance/first-session")
+    suspend fun markFirstSessionAttendance(
+        @Body request: Esp32MarkAttendanceRequest
+    ): Response<Esp32AttendanceResponse>
+
+    @POST("attendance/second-session")
+    suspend fun markSecondSessionAttendance(
         @Body request: Esp32MarkAttendanceRequest
     ): Response<Esp32AttendanceResponse>
 
@@ -75,9 +96,9 @@ interface ApiService {
         @Query("period") period: Int = 2
     ): Response<CurrentSessionResponse>
 
-    @GET("attendance/student/{id}")
+    @GET("attendance/student")
     suspend fun getStudentAttendance(
-        @Path("id") studentId: String
+        @Query("studentId") studentId: String
     ): Response<StudentHistoryResponse>
 
     @POST("auth/login")
@@ -89,4 +110,29 @@ interface ApiService {
     suspend fun getActiveTimetable(
         @Query("classId") classId: String = "class-ece-c"
     ): Response<TimetableResponse>
+
+    // --------------------------------------------------------------------------
+    // Cryptographic Device Binding & Single-Use Challenge-Response Endpoints
+    // --------------------------------------------------------------------------
+
+    @GET("device/status")
+    suspend fun getDeviceStatus(
+        @Query("studentRegisterNo") studentRegisterNo: String,
+        @Query("deviceInstallationId") deviceInstallationId: String? = null
+    ): Response<DeviceStatusResponse>
+
+    @POST("device/register")
+    suspend fun registerDevice(
+        @Body request: DeviceRegisterRequest
+    ): Response<DeviceRegisterResponse>
+
+    @POST("attendance/challenge")
+    suspend fun requestAttendanceChallenge(
+        @Body request: AttendanceChallengeRequest
+    ): Response<AttendanceChallengeResponse>
+
+    @POST("attendance/verify")
+    suspend fun verifyAttendance(
+        @Body request: AttendanceVerifyRequest
+    ): Response<Esp32AttendanceResponse>
 }

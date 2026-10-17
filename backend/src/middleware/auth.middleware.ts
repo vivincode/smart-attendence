@@ -30,6 +30,19 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
   next();
 }
 
+export function optionalAuth(req: Request, _res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.split(' ')[1];
+    const payload = verifyToken(token);
+    if (payload) {
+      req.user = payload;
+    }
+  }
+  next();
+}
+
+
 export function requireRole(...allowedRoles: Array<'STUDENT' | 'TEACHER' | 'TUTOR' | 'ADMIN'>) {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (!req.user) {

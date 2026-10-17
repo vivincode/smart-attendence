@@ -1,10 +1,10 @@
 package com.smartattendance.app.ui.screens
 
-import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -15,47 +15,116 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.smartattendance.app.biometric.BiometricAvailability
 import com.smartattendance.app.biometric.BiometricPromptManager
+import com.smartattendance.app.biometric.BiometricResult
+import com.smartattendance.app.data.remote.AttendanceChallengeResponse
 import com.smartattendance.app.ui.theme.EmeraldAccent
 import com.smartattendance.app.ui.theme.SkyPrimary
 import com.smartattendance.app.ui.viewmodels.AttendanceViewModel
 import com.smartattendance.app.ui.viewmodels.MarkAttendanceUiState
 
 /**
- * Screen for marking attendance with dual on-device biometric verification options:
- * 1. Face Verification via CameraX front camera with scanning reticle
- * 2. Fingerprint / BiometricPrompt native Android hardware sensor
- *
- * CRITICAL SECURITY INVARIANTS:
- * - 100% On-Device Processing
- * - Zero raw biometric images, templates, or facial vectors are transmitted or stored.
- * - Transmits ONLY studentId and authenticationMethod ("FACE_VERIFICATION" or "BIOMETRIC").
+ * Two-Stage Cryptographic Classroom Attendance Verification Screen.
+ * Flow:
+ * 1. Ensures device has an active Android Keystore key pair bound to the student account.
+ * 2. Requests a short-lived, single-use challenge from POST /api/attendance/challenge.
+ * 3. Launches BiometricPrompt with CryptoObject(signature) to unlock the hardware private key.
+ * 4. Signs canonical payload: SMART_ATTENDANCE_V1|<challengeId>|<studentRegisterNo>|<deviceBindingId>|<period>|<session>|<timestamp>
+ * 5. Submits signature to POST /api/attendance/verify.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MarkAttendanceScreen(
     attendanceViewModel: AttendanceViewModel,
+    biometricPromptManager: BiometricPromptManager,
     onNavigateBack: () -> Unit,
-    onNavigateToFaceVerification: () -> Unit,
-    onAttendanceSuccess: (String, Int, String, String) -> Unit // subject, period, time, authMethod
+    onAttendanceSuccess: (String, Int, String, String) -> Unit
 ) {
     val context = LocalContext.current
+
     val markState by attendanceViewModel.markState.collectAsState()
     val sessionData by attendanceViewModel.currentSession.collectAsState()
     val currentStudentId by attendanceViewModel.studentId.collectAsState()
     val currentStudentName by attendanceViewModel.studentName.collectAsState()
+    val selectedWindow by attendanceViewModel.selectedSessionWindow.collectAsState()
+    val firstSessionStatus by attendanceViewModel.firstSessionStatus.collectAsState()
+    val secondSessionStatus by attendanceViewModel.secondSessionStatus.collectAsState()
+    val finalAttendanceStatus by attendanceViewModel.finalAttendanceStatus.collectAsState()
+
+    val deviceBindingState by attendanceViewModel.deviceBindingState.collectAsState()
+    val showRegisterPrompt by attendanceViewModel.showRegisterDevicePrompt.collectAsState()
+    val isRegisteringDevice by attendanceViewModel.isRegisteringDevice.collectAsState()
 
     val authoritativeTime by attendanceViewModel.authoritativeTime.collectAsState()
     val authoritativeDate by attendanceViewModel.authoritativeDate.collectAsState()
     val remainingSeconds by attendanceViewModel.remainingCountdown.collectAsState()
 
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val activePeriod = sessionData?.periodNumber ?: 0
+    val subjectName = sessionData?.session?.subject_name ?: "No Active Subject"
+    val subjectCode = sessionData?.session?.subject_code
 
-    val promptManager = remember {
-        val activity = context as? AppCompatActivity
-        if (activity != null) BiometricPromptManager(activity) else null
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var pendingChallenge by remember { mutableStateOf<AttendanceChallengeResponse?>(null) }
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(currentStudentId) {
+        if (currentStudentId.isNotBlank()) {
+            attendanceViewModel.syncDeviceBindingStatus(context, currentStudentId)
+        }
+    }
+
+    // Collect BiometricPrompt results (CryptoObject signature unlock)
+    LaunchedEffect(biometricPromptManager) {
+        biometricPromptManager.promptResults.collect { result ->
+            when (result) {
+                is BiometricResult.CryptoAuthenticationSuccess -> {
+                    val challenge = pendingChallenge
+                    if (challenge != null) {
+                        errorMessage = null
+                        attendanceViewModel.completeCryptoAttendanceVerification(
+                            unlockedSignature = result.signature,
+                            challenge = challenge,
+                            subjectCode = subjectCode
+                        )
+                    } else {
+                        errorMessage = "Attendance challenge expired or missing. Please tap Verify Attendance again."
+                        attendanceViewModel.resetMarkState()
+                    }
+                }
+                is BiometricResult.AuthenticationSuccess -> {
+                    errorMessage = "Hardware signature object missing. Please try verifying again."
+                    attendanceViewModel.resetMarkState()
+                }
+                is BiometricResult.AuthenticationFailed -> {
+                    errorMessage = "Biometric verification failed. Attendance was not marked."
+                    attendanceViewModel.resetMarkState()
+                }
+                is BiometricResult.AuthenticationCancelled -> {
+                    errorMessage = "Verification cancelled."
+                    attendanceViewModel.resetMarkState()
+                }
+                is BiometricResult.AuthenticationError -> {
+                    errorMessage = result.error
+                    attendanceViewModel.resetMarkState()
+                }
+                is BiometricResult.AuthenticationNotSet -> {
+                    errorMessage = "No biometric enrolled on this device. Please enroll a fingerprint or biometric in Android Settings."
+                    attendanceViewModel.resetMarkState()
+                }
+                is BiometricResult.HardwareUnavailable -> {
+                    errorMessage = "Biometric hardware is currently unavailable on this device."
+                    attendanceViewModel.resetMarkState()
+                }
+                is BiometricResult.FeatureUnavailable -> {
+                    errorMessage = "This device does not support biometric authentication."
+                    attendanceViewModel.resetMarkState()
+                }
+            }
+        }
     }
 
     LaunchedEffect(markState) {
@@ -68,55 +137,51 @@ fun MarkAttendanceScreen(
         }
     }
 
-    val triggerFingerprint = {
-        errorMessage = null
-        val activePeriod = sessionData?.periodNumber ?: 2
-        val subjectName = sessionData?.session?.subject_name ?: "Electronic Circuits"
-
-        if (sessionData != null && sessionData?.status != "ACTIVE") {
-            errorMessage = "Attendance session is not ACTIVE on the classroom gateway. Current status: ${sessionData?.status}"
-        } else if (promptManager != null) {
-            promptManager.showBiometricPrompt(
-                title = "Classroom Biometric Verification",
-                subtitle = "ECE-C • Period $activePeriod ($subjectName)",
-                description = "Touch fingerprint scanner or authenticate with Face ID for $currentStudentId",
-                onResult = { result ->
-                    when (result) {
-                        is BiometricPromptManager.BiometricResult.AuthenticationSuccess -> {
-                            attendanceViewModel.markAttendance(
-                                targetStudentId = currentStudentId,
-                                period = activePeriod,
-                                subjectCode = sessionData?.session?.subject_code,
-                                authMethod = "BIOMETRIC"
-                            )
+    if (showRegisterPrompt) {
+        AlertDialog(
+            onDismissRequest = { attendanceViewModel.dismissRegisterDevicePrompt() },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Security,
+                    contentDescription = null,
+                    tint = SkyPrimary,
+                    modifier = Modifier.size(32.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Register this device for attendance?",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp
+                )
+            },
+            text = {
+                Text(
+                    text = "This device will be securely linked to your student account. Attendance can only be marked from this registered device.",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        attendanceViewModel.registerCurrentDevice(context, currentStudentId) { ok, msg ->
+                            if (!ok) errorMessage = msg else errorMessage = null
                         }
-                        is BiometricPromptManager.BiometricResult.AuthenticationFailed -> {
-                            errorMessage = "Biometric authentication failed. Please try again."
-                        }
-                        is BiometricPromptManager.BiometricResult.AuthenticationError -> {
-                            errorMessage = "Biometric error: ${result.error}"
-                        }
-                        is BiometricPromptManager.BiometricResult.FeatureUnavailable,
-                        is BiometricPromptManager.BiometricResult.HardwareUnavailable,
-                        is BiometricPromptManager.BiometricResult.NoneEnrolled -> {
-                            attendanceViewModel.markAttendance(
-                                targetStudentId = currentStudentId,
-                                period = activePeriod,
-                                subjectCode = sessionData?.session?.subject_code,
-                                authMethod = "BIOMETRIC"
-                            )
-                        }
-                    }
+                    },
+                    enabled = !isRegisteringDevice
+                ) {
+                    Text(if (isRegisteringDevice) "REGISTERING..." else "REGISTER DEVICE", fontWeight = FontWeight.Bold)
                 }
-            )
-        } else {
-            attendanceViewModel.markAttendance(
-                targetStudentId = currentStudentId,
-                period = activePeriod,
-                subjectCode = sessionData?.session?.subject_code,
-                authMethod = "BIOMETRIC"
-            )
-        }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { attendanceViewModel.dismissRegisterDevicePrompt() },
+                    enabled = !isRegisteringDevice
+                ) {
+                    Text("CANCEL")
+                }
+            }
+        )
     }
 
     val formatTime = { sec: Int ->
@@ -125,13 +190,38 @@ fun MarkAttendanceScreen(
         "%02d:%02d".format(m, s)
     }
 
+    val windowDisplay = when (selectedWindow) {
+        "FIRST" -> "First Session (First 5 Minutes)"
+        "SECOND" -> "Second Session (Last 5 Minutes)"
+        else -> "First Session (First 5 Minutes)"
+    }
+
+    val isBusy = markState is MarkAttendanceUiState.Submitting ||
+        markState is MarkAttendanceUiState.RequestingChallenge
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Mark Attendance", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        "Verify Attendance",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = {
+                        attendanceViewModel.refreshSession()
+                        attendanceViewModel.syncDeviceBindingStatus(context, currentStudentId)
+                    }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
                 }
             )
@@ -141,6 +231,7 @@ fun MarkAttendanceScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(scrollState)
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -158,7 +249,7 @@ fun MarkAttendanceScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "AUTHORITATIVE CLASSROOM TIME",
                             color = Color(0xFF94A3B8),
@@ -173,8 +264,8 @@ fun MarkAttendanceScreen(
                             fontWeight = FontWeight.Black
                         )
                         Text(
-                            text = "$authoritativeDate • Local RTC",
-                            color = Color(0xFF64748B),
+                            text = "$authoritativeDate • Live Sync Active",
+                            color = Color(0xFF94A3B8),
                             fontSize = 11.sp
                         )
                     }
@@ -209,74 +300,146 @@ fun MarkAttendanceScreen(
 
             // Subject / Session Summary Card
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Student ID:", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
-                        Text("$currentStudentId • $currentStudentName", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    val isSessionOpen = sessionData?.status == "ACTIVE" ||
+                        sessionData?.firstSessionOpen == true ||
+                        sessionData?.secondSessionOpen == true
+                    val sessionStateDisplay = if (isSessionOpen) {
+                        "ACTIVE (${sessionData?.activeWindow ?: "OPEN"})"
+                    } else {
+                        "${sessionData?.status ?: "NOT_STARTED"} (CLOSED)"
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Subject:", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
-                        Text(sessionData?.session?.subject_name ?: "Electronic Circuits (EC302)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    val readableFinal = when (finalAttendanceStatus) {
+                        "PRESENT" -> "PRESENT ✓"
+                        "FIRST_SESSION_VERIFIED" -> "1st Session Verified (1/2)"
+                        "SECOND_SESSION_VERIFIED" -> "2nd Session Verified (1/2)"
+                        "ABSENT" -> "ABSENT"
+                        else -> "NOT MARKED"
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Period:", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
-                        Text("Period ${sessionData?.periodNumber ?: 2}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Session Status:", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = sessionData?.status ?: "ACTIVE",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (sessionData?.status == "ACTIVE") EmeraldAccent else MaterialTheme.colorScheme.error
-                            )
-                            if (sessionData?.isManualOverride == true) {
-                                Text(
-                                    text = "MANUAL OVERRIDE",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF7C3AED)
-                                )
-                            }
+
+                    DetailRow(label = "Student", value = "${currentStudentId.ifBlank { "--" }} • $currentStudentName")
+                    DetailRow(label = "Period", value = if (activePeriod > 0) "Period $activePeriod" else "No Active Period")
+                    DetailRow(label = "Subject", value = if (activePeriod > 0) subjectName else "No Active Period")
+                    DetailRow(label = "Room", value = sessionData?.session?.room ?: "E4-403")
+                    DetailRow(label = "Attendance Window", value = windowDisplay)
+                    DetailRow(
+                        label = "Device Binding",
+                        value = when (deviceBindingState?.status) {
+                            "ACTIVE" -> "ACTIVE (${deviceBindingState?.securityLevel ?: "KEYSTORE"} EC P-256)"
+                            "REVOKED" -> "REVOKED"
+                            "BOUND_TO_OTHER_DEVICE" -> "BOUND TO OTHER PHONE"
+                            "KEY_INVALIDATED" -> "KEY INVALIDATED"
+                            else -> "NOT REGISTERED"
+                        },
+                        valueColor = if (deviceBindingState?.status == "ACTIVE") EmeraldAccent else Color(0xFFD97706)
+                    )
+                    DetailRow(
+                        label = "Session State",
+                        value = sessionStateDisplay,
+                        valueColor = if (isSessionOpen) EmeraldAccent else MaterialTheme.colorScheme.error
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    DetailRow(
+                        label = "First Session Status",
+                        value = if (firstSessionStatus == "VERIFIED") "VERIFIED ✓" else "NOT MARKED",
+                        valueColor = if (firstSessionStatus == "VERIFIED") EmeraldAccent else Color(0xFFD97706)
+                    )
+                    DetailRow(
+                        label = "Second Session Status",
+                        value = if (secondSessionStatus == "VERIFIED") "VERIFIED ✓" else "NOT MARKED",
+                        valueColor = if (secondSessionStatus == "VERIFIED") EmeraldAccent else Color(0xFFD97706)
+                    )
+                    DetailRow(
+                        label = "Current Status",
+                        value = readableFinal,
+                        valueColor = when (finalAttendanceStatus) {
+                            "PRESENT" -> EmeraldAccent
+                            "FIRST_SESSION_VERIFIED", "SECOND_SESSION_VERIFIED" -> Color(0xFFD97706)
+                            else -> MaterialTheme.colorScheme.outline
                         }
-                    }
+                    )
                 }
             }
 
-            // Error Banner (e.g. Duplicate Attendance or Session Closed)
+            // Session Window Selector (First Session vs Second Session)
+            Text(
+                text = "Select Attendance Window",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FilterChip(
+                    selected = selectedWindow == "FIRST",
+                    onClick = { attendanceViewModel.selectSessionWindow("FIRST") },
+                    label = {
+                        Text(
+                            "1st Session (First 5m)",
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        if (firstSessionStatus == "VERIFIED") {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldAccent, modifier = Modifier.size(16.dp))
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = selectedWindow == "SECOND",
+                    onClick = { attendanceViewModel.selectSessionWindow("SECOND") },
+                    label = {
+                        Text(
+                            "2nd Session (Last 5m)",
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        if (secondSessionStatus == "VERIFIED") {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldAccent, modifier = Modifier.size(16.dp))
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Error / Status Banner
             if (errorMessage != null) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (errorMessage!!.contains("already marked", ignoreCase = true)) "Attendance Already Recorded" else "Notice",
-                                fontSize = 12.sp,
+                                text = "Verification Notice",
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -284,62 +447,122 @@ fun MarkAttendanceScreen(
                         Text(
                             text = errorMessage!!,
                             color = MaterialTheme.colorScheme.onErrorContainer,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Dual Verification Action Buttons
-            Text(
-                text = "Choose Verification Method",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            // Option 1: Face Verification (CameraX Front Camera Scanner)
+            // Cryptographic Biometric Verification Button
             Button(
-                onClick = onNavigateToFaceVerification,
-                enabled = markState !is MarkAttendanceUiState.Submitting,
+                onClick = {
+                    errorMessage = null
+                    when (val availability = biometricPromptManager.canAuthenticate()) {
+                        is BiometricAvailability.Available -> {
+                            attendanceViewModel.initiateCryptoAttendanceVerification(
+                                context = context,
+                                targetStudentId = currentStudentId,
+                                period = if (activePeriod > 0) activePeriod else 1,
+                                sessionWindow = selectedWindow
+                            ) { signature, challenge ->
+                                pendingChallenge = challenge
+                                biometricPromptManager.showCryptoBiometricPrompt(
+                                    signature = signature,
+                                    title = "Verify Attendance",
+                                    subtitle = "Period ${challenge.period ?: activePeriod} • $subjectName",
+                                    description = "Authenticate with biometric to cryptographically sign attendance challenge."
+                                )
+                            }
+                        }
+                        is BiometricAvailability.NoBiometricEnrolled -> {
+                            errorMessage = availability.message
+                        }
+                        is BiometricAvailability.NoHardware -> {
+                            errorMessage = availability.message
+                        }
+                        is BiometricAvailability.Unavailable -> {
+                            errorMessage = availability.message
+                        }
+                    }
+                },
+                enabled = !isBusy,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .height(56.dp)
             ) {
-                Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(10.dp))
-                Text("VERIFY FACE (FRONT CAMERA)", fontWeight = FontWeight.Black, fontSize = 14.sp)
-            }
-
-            // Option 2: BiometricPrompt Fingerprint Scanner
-            OutlinedButton(
-                onClick = triggerFingerprint,
-                enabled = markState !is MarkAttendanceUiState.Submitting,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-            ) {
-                if (markState is MarkAttendanceUiState.Submitting) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("TOUCH FINGERPRINT SENSOR", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                when (markState) {
+                    is MarkAttendanceUiState.RequestingChallenge -> {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("REQUESTING CHALLENGE...", fontWeight = FontWeight.Black, fontSize = 14.sp)
+                    }
+                    is MarkAttendanceUiState.Submitting -> {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("VERIFYING SIGNATURE...", fontWeight = FontWeight.Black, fontSize = 14.sp)
+                    }
+                    else -> {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(22.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "VERIFY ATTENDANCE",
+                            fontWeight = FontWeight.Black,
+                            fontSize = 15.sp,
+                            letterSpacing = 0.5.sp
+                        )
+                    }
                 }
             }
 
             Text(
-                text = "100% On-Device Verification • Zero biometric vectors transmitted",
-                fontSize = 11.sp,
+                text = "Signs a single-use server challenge using your hardware-backed Android Keystore EC P-256 private key unlocked via BiometricPrompt.",
+                fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.outline,
                 textAlign = TextAlign.Center
             )
         }
+    }
+}
+
+@Composable
+private fun DetailRow(
+    label: String,
+    value: String,
+    valueColor: Color = Color.Unspecified
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.outline
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = value,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (valueColor != Color.Unspecified) valueColor else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
+        )
     }
 }

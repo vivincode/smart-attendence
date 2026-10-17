@@ -18,6 +18,12 @@ interface AttendanceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAttendanceRecord(record: AttendanceEntity)
 
+    @Query("DELETE FROM cached_attendance WHERE studentId = :studentId")
+    suspend fun clearStudentAttendance(studentId: String)
+
+    @Query("DELETE FROM cached_attendance")
+    suspend fun clearAllAttendance()
+
     // Timetable
     @Query("SELECT * FROM cached_timetable WHERE day = :day ORDER BY periodNumber ASC")
     fun getTimetableForDay(day: String): Flow<List<TimetableEntity>>

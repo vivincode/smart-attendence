@@ -7,6 +7,10 @@ export interface AuditLogData {
   role?: string;
   action: string;
   description: string;
+  targetId?: string;
+  previousValue?: string;
+  newValue?: string;
+  reason?: string;
   ipAddress?: string;
   deviceInfo?: string;
 }
@@ -15,8 +19,12 @@ export class AuditService {
   static log(data: AuditLogData): void {
     try {
       const stmt = db.prepare(`
-        INSERT INTO audit_logs (id, user_id, role, action, description, ip_address, device_info, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+        INSERT INTO audit_logs (
+          id, user_id, role, action, description,
+          target_id, previous_value, new_value, reason,
+          ip_address, device_info, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
       `);
       stmt.run(
         uuidv4(),
@@ -24,6 +32,10 @@ export class AuditService {
         data.role || null,
         data.action,
         data.description,
+        data.targetId || null,
+        data.previousValue || null,
+        data.newValue || null,
+        data.reason || null,
         data.ipAddress || '127.0.0.1',
         data.deviceInfo || 'Local Classroom Node'
       );

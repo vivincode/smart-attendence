@@ -3,20 +3,39 @@ import bcrypt from 'bcryptjs';
 import { db } from '../database/db';
 import { generateToken, TokenPayload } from '../utils/jwt';
 import { AuditService } from '../services/audit.service';
+import { DeviceBindingService } from '../services/crypto.service';
 
 export class AuthController {
   static login(req: Request, res: Response): void {
     try {
-      const { username, password } = req.body;
+      const rawUsername = req.body.registerNumber || req.body.username || req.body.registerNo || req.body.studentId;
+      const { password, deviceId, deviceInstallationId, deviceBindingId } = req.body;
 
-      if (!username || !password) {
-        res.status(400).json({ success: false, message: 'Username/ID and password are required.' });
+      if (!rawUsername || !password) {
+        res.status(400).json({ success: false, message: 'Register Number/Username and password are required.' });
         return;
       }
 
-      const user = db.prepare(`
-        SELECT * FROM users WHERE username = ? OR email = ?
-      `).get(username.trim(), username.trim()) as any;
+      const cleanUsername = String(rawUsername).trim();
+
+      let user = db.prepare(`
+        SELECT * FROM users WHERE UPPER(username) = UPPER(?) OR LOWER(email) = LOWER(?)
+      `).get(cleanUsername, cleanUsername) as any;
+
+      // Support 715526106119..715526106177 register numbers mapped to 25EC001..25EC059 and vice-versa
+      if (!user && /^7155261061\d{2}$/.test(cleanUsername)) {
+        const roll = parseInt(cleanUsername.slice(-3), 10) - 118;
+        if (roll >= 1 && roll <= 59) {
+          const aliasCode = `25EC${String(roll).padStart(3, '0')}`;
+          user = db.prepare(`SELECT * FROM users WHERE UPPER(username) = UPPER(?)`).get(aliasCode) as any;
+        }
+      } else if (!user && /^25EC\d{3}$/i.test(cleanUsername)) {
+        const roll = parseInt(cleanUsername.slice(4), 10);
+        if (roll >= 1 && roll <= 59) {
+          const regNo = `715526106${(118 + roll).toString().padStart(3, '0')}`;
+          user = db.prepare(`SELECT * FROM users WHERE UPPER(username) = UPPER(?)`).get(regNo) as any;
+        }
+      }
 
       if (!user) {
         res.status(401).json({ success: false, message: 'Invalid credentials. User not found.' });
@@ -24,7 +43,7 @@ export class AuthController {
       }
 
       if (!user.is_active) {
-        res.status(403).json({ success: false, message: 'Account has been deactivated.' });
+        res.status(403).json({ success: false, message: 'Account has been deactivated. Contact Administrator.' });
         return;
       }
 
@@ -52,14 +71,65 @@ export class AuthController {
           WHERE s.user_id = ?
         `).get(user.id) as any;
         if (student) {
+          const cleanDeviceId = deviceId ? String(deviceId).trim() : '';
+          let boundDevice = student.bound_device_id;
+
+          if (cleanDeviceId) {
+            if (!boundDevice) {
+              db.prepare('UPDATE students SET bound_device_id = ? WHERE id = ?').run(cleanDeviceId, student.id);
+              boundDevice = cleanDeviceId;
+              AuditService.log({
+                userId: user.id,
+                role: 'STUDENT',
+                action: 'DEVICE_BOUND',
+                targetId: student.student_id,
+                newValue: cleanDeviceId,
+                description: `Student ${student.student_id} bound to device ${cleanDeviceId}`,
+                ipAddress: req.ip,
+                deviceInfo: cleanDeviceId
+              });
+            } else if (boundDevice !== cleanDeviceId) {
+              AuditService.log({
+                userId: user.id,
+                role: 'STUDENT',
+                action: 'DEVICE_MISMATCH_BLOCKED',
+                targetId: student.student_id,
+                previousValue: boundDevice,
+                newValue: cleanDeviceId,
+                description: `Blocked login for ${student.student_id} from unauthorized device ${cleanDeviceId} (bound to ${boundDevice})`,
+                ipAddress: req.ip,
+                deviceInfo: cleanDeviceId
+              });
+              res.status(403).json({
+                success: false,
+                errorCode: 'DEVICE_MISMATCH',
+                message: `Account ${student.student_id} is bound to another device. Ask Admin to reset device binding.`
+              });
+              return;
+            }
+          }
+
+          const cryptoStatus = DeviceBindingService.getDeviceStatus(
+            student.student_id,
+            deviceInstallationId || cleanDeviceId || undefined,
+            deviceBindingId || undefined
+          );
+
           payload.studentId = student.student_id;
           payload.classId = student.class_id;
           profileData = {
             studentId: student.student_id,
+            registerNo: student.student_id,
+            registerNumber: student.student_id,
             rollNumber: student.roll_number,
+            serialNumber: student.roll_number,
             classId: student.class_id,
             className: student.class_name,
-            biometricEnabled: Boolean(student.biometric_enabled)
+            biometricEnabled: Boolean(student.biometric_enabled),
+            boundDeviceId: cryptoStatus.deviceBindingId || boundDevice || null,
+            deviceBindingStatus: cryptoStatus.status,
+            deviceBindingId: cryptoStatus.deviceBindingId,
+            isCurrentDeviceBound: cryptoStatus.isCurrentDeviceBound
           };
         }
       } else if (user.role === 'TEACHER') {
@@ -101,7 +171,8 @@ export class AuthController {
         role: user.role,
         action: 'LOGIN',
         description: `User ${user.username} (${user.name}) logged in successfully as ${user.role}`,
-        ipAddress: req.ip
+        ipAddress: req.ip,
+        deviceInfo: deviceId || undefined
       });
 
       res.status(200).json({

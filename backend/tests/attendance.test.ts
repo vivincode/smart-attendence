@@ -267,13 +267,13 @@ describe('Smart Attendance System - Complete Test Suite', () => {
       expect(Array.isArray(res.body.data)).toBe(true);
     });
 
-    it('should generate Student-wise attendance report for all 58 students', async () => {
+    it('should generate Student-wise attendance report for all 59 students', async () => {
       const res = await request(app)
         .get('/api/reports/student?classId=class-ece-c')
         .set('Authorization', `Bearer ${tutorToken}`);
 
       expect(res.status).toBe(200);
-      expect(res.body.count).toBe(58);
+      expect(res.body.count).toBe(59);
     });
 
     it('should export attendance records as valid CSV format', async () => {
@@ -283,7 +283,7 @@ describe('Smart Attendance System - Complete Test Suite', () => {
 
       expect(res.status).toBe(200);
       expect(res.header['content-type']).toContain('text/csv');
-      expect(res.text).toContain('Date,Period,Student ID,Name');
+      expect(res.text).toContain('Serial No,Name,Register No,Class,First Session Attendance,Second Session Attendance');
     });
   });
 
@@ -306,7 +306,7 @@ describe('Smart Attendance System - Complete Test Suite', () => {
     it('should respond to GET /api/dashboard', async () => {
       const res = await request(app).get('/api/dashboard');
       expect(res.status).toBe(200);
-      expect(res.body.stats.total).toBe(58);
+      expect(res.body.stats.total).toBe(59);
     });
   });
 

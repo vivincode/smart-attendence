@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS students (
     class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE RESTRICT,
     roll_number INTEGER NOT NULL,
     biometric_enabled INTEGER DEFAULT 1,
+    bound_device_id TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -147,11 +148,12 @@ CREATE TABLE IF NOT EXISTS attendance_sessions (
     expires_at DATETIME,
     activated_by TEXT,
     reason TEXT,
+    active_window TEXT DEFAULT 'FIRST',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(class_id, date, period_number)
 );
 
--- 7. ATTENDANCE RECORDS (Immutable historical snapshots)
+-- 7. ATTENDANCE RECORDS (Immutable historical snapshots with two-stage verification)
 CREATE TABLE IF NOT EXISTS attendance_records (
     id TEXT PRIMARY KEY,
     student_id TEXT NOT NULL REFERENCES students(id),
@@ -164,6 +166,19 @@ CREATE TABLE IF NOT EXISTS attendance_records (
     status TEXT NOT NULL CHECK (status IN ('PRESENT', 'ABSENT')),
     authentication_method TEXT NOT NULL,
     attendance_mode TEXT DEFAULT 'REGULAR',
+    first_session TEXT DEFAULT 'NOT_VERIFIED',
+    second_session TEXT DEFAULT 'NOT_VERIFIED',
+    timestamp_first DATETIME,
+    timestamp_second DATETIME,
+    final_status TEXT DEFAULT 'NOT_MARKED',
+    device_id TEXT,
+    device_binding_id TEXT,
+    challenge_id TEXT,
+    signature_verified INTEGER DEFAULT 0,
+    verification_method TEXT DEFAULT 'BIOMETRIC_CRYPTO',
+    modified_by TEXT,
+    modified_at DATETIME,
+    modification_reason TEXT,
     timetable_version_id TEXT NOT NULL REFERENCES timetable_versions(id),
     attendance_session_id TEXT NOT NULL REFERENCES attendance_sessions(id),
     notes TEXT,
@@ -179,6 +194,41 @@ CREATE TABLE IF NOT EXISTS system_time_sync (
     classroom_timestamp INTEGER NOT NULL,
     drift_ms INTEGER DEFAULT 0,
     is_authoritative INTEGER DEFAULT 1
+);
+
+-- 7c. CRYPTOGRAPHIC DEVICE BINDINGS
+CREATE TABLE IF NOT EXISTS device_bindings (
+    id TEXT PRIMARY KEY,
+    student_register_no TEXT NOT NULL,
+    device_installation_id TEXT NOT NULL,
+    public_key TEXT NOT NULL,
+    key_algorithm TEXT NOT NULL,
+    key_curve TEXT,
+    key_security_level TEXT NOT NULL,
+    device_model TEXT,
+    device_manufacturer TEXT,
+    android_version TEXT,
+    app_version TEXT,
+    status TEXT NOT NULL CHECK(status IN ('ACTIVE','REVOKED','PENDING')),
+    registered_at TEXT NOT NULL,
+    last_seen_at TEXT,
+    revoked_at TEXT,
+    revoked_by TEXT,
+    revoke_reason TEXT
+);
+
+-- 7d. CRYPTOGRAPHIC ATTENDANCE CHALLENGES
+CREATE TABLE IF NOT EXISTS attendance_challenges (
+    challenge_id TEXT PRIMARY KEY,
+    nonce TEXT NOT NULL,
+    student_register_no TEXT NOT NULL,
+    device_binding_id TEXT NOT NULL,
+    period INTEGER NOT NULL,
+    session_type TEXT NOT NULL,
+    issued_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER,
+    status TEXT NOT NULL CHECK(status IN ('ISSUED','USED','EXPIRED','REJECTED'))
 );
 
 -- 8. ESP32 HARDWARE GATEWAYS
@@ -203,6 +253,10 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     role TEXT,
     action TEXT NOT NULL,
     description TEXT NOT NULL,
+    target_id TEXT,
+    previous_value TEXT,
+    new_value TEXT,
+    reason TEXT,
     ip_address TEXT,
     device_info TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -224,3 +278,6 @@ CREATE INDEX IF NOT EXISTS idx_attendance_records_class_period ON attendance_rec
 CREATE INDEX IF NOT EXISTS idx_attendance_sessions_lookup ON attendance_sessions(class_id, date, period_number);
 CREATE INDEX IF NOT EXISTS idx_timetable_entries_v_day ON timetable_entries(timetable_version_id, day);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_timestamp ON audit_logs(created_at);
+CREATE INDEX IF NOT EXISTS idx_device_bindings_student ON device_bindings(student_register_no, status);
+CREATE INDEX IF NOT EXISTS idx_attendance_challenges_student ON attendance_challenges(student_register_no, status);
+

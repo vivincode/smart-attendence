@@ -62,6 +62,8 @@ export function runSeed() {
 
   const seedTransaction = db.transaction(() => {
     // Clean all tables in reverse dependency order for idempotent re-seeding
+    db.prepare('DELETE FROM attendance_challenges').run();
+    db.prepare('DELETE FROM device_bindings').run();
     db.prepare('DELETE FROM attendance_records').run();
     db.prepare('DELETE FROM attendance_sessions').run();
     db.prepare('DELETE FROM timetable_entries').run();
@@ -183,29 +185,31 @@ export function runSeed() {
       });
     }
 
-    // 7. 58 Students (25EC001 to 25EC058)
+    // 7. 59 Students (715526106119 to 715526106177 / 25EC001 to 25EC059)
     const studentNames = [
-      'Aarav Sharma', 'Aditi Patel', 'Rohan Verma', 'Priya Nair', 'Vikramaditya Rao',
-      'Ananya Iyer', 'Rahul Deshmukh', 'Sneha Kulkarni', 'Arjun Nambiar', 'Pooja Hegde',
-      'Siddharth Menon', 'Divya Pillai', 'Karan Johar', 'Neha Reddy', 'Aditya Joshi',
-      'Ishita Gupta', 'Gaurav Bhatt', 'Tanvi Mathur', 'Varun Kapoor', 'Ritu Aggarwal',
-      'Manish Tiwari', 'Kavita Chawla', 'Sanjay Dutt', 'Meera Subramanian', 'Abhishek Banerjee',
-      'Swati Mishra', 'Nikhil Saxena', 'Shreya Ghosh', 'Deepak Chauhan', 'Komal Jain',
-      'Harsh Vardhan', 'Shalini Mittal', 'Akash Tripathi', 'Rashmi Pandey', 'Mayank Agarwal',
-      'Bhavna Goel', 'Pranav Anand', 'Poonam Yadav', 'Vivek Singhal', 'Preeti Bhardwaj',
-      'Kunal Sen', 'Nandini Das', 'Ankit Dubey', 'Sakshi Mehra', 'Alok Ranjan',
-      'Anjali Pathak', 'Tarun Sethi', 'Sunita Bhatia', 'Yash Chopra', 'Archana Soni',
-      'Sumeet Gill', 'Monika Suri', 'Sachin Dev', 'Kiran Bedi', 'Rajeev Shukla',
-      'Deepika Padukone', 'Ranbir Kapoor', 'Priyanka Chopra'
+      'Ritika S', 'Rohan Kumar K V', 'Rohith Kumar Kannan', 'RUBASRI R', 'Rumaana M',
+      'Sam Dhinakaran K', 'Samritha B', 'SANJAY J', 'Sanjay Pranav N R', 'Sanjaykarthikeya S',
+      'Sanjaysrinivas K', 'SANJIT KARTHIKEYA C', 'Santhosh V S', 'Sarathi V', 'Sarvesh R N',
+      'SASHVANTH R L', 'SASMITHA V', 'Selvaragavan S', 'SHAASHINEE S', 'Sharujan V',
+      'Shashank P', 'Shreya Vijai', 'Siddharth S', 'Sivaranjani U', 'Someswar R',
+      'SREEMITHA V U', 'SRI HARI D', 'SRINITHISH D', 'SRIDANYA P', 'SRISTHIKA L',
+      'Sujan P', 'Sukhesh M', 'Suriya V S', 'Suruthika R', 'Susinilavan R',
+      'Swetha K', 'Swetha T G R', 'Tarun S S', 'Thamarai Selvan I', 'Tharun Kumar P',
+      'Tharun Sivakumar Mohanasundari', 'Tharunadhithya V', 'Thivyavarshini c', 'Trisha K', 'VARSHANA SREE G',
+      'VEDHA VIKASHINI D', 'Vetrivel T', 'VIGNESH ATHITHYAN M', 'Vignesh Saravanan Kalaimani', 'Vijayanishanth D',
+      'Vikas karthik S', 'VIKASH P P', 'Vinoth Balaji Sasikumar', 'Vishnucharan P', 'Vivin M',
+      'Vivin T', 'YADHUNANDHAN C A M', 'Yashwanth Karthikeyan', 'YOGAMALENI R'
     ];
 
     const studentMap: Array<{ id: string; student_id: string; name: string }> = [];
 
-    for (let i = 1; i <= 58; i++) {
+    for (let i = 1; i <= 59; i++) {
       const codeNum = i.toString().padStart(3, '0');
-      const studentCode = `25EC${codeNum}`;
+      const regNo = `715526106${(118 + i).toString().padStart(3, '0')}`;
+      const studentCode = regNo;
+      const aliasCode = `25EC${codeNum}`;
       const name = studentNames[i - 1] || `ECE Student ${i}`;
-      const email = `${studentCode.toLowerCase()}@college.edu`;
+      const email = `${aliasCode.toLowerCase()}@college.edu`;
       const uid = `usr-stu-${codeNum}`;
       const sid = `stu-${codeNum}`;
 
@@ -294,14 +298,26 @@ export function runSeed() {
     insertSetting.run({
       id: 'set-02',
       setting_key: 'ATTENDANCE_WINDOW_MINUTES',
-      setting_value: '15',
-      description: 'Allowed grace window for student attendance marking'
+      setting_value: '5',
+      description: 'Allowed 5-minute window for first/second session attendance marking'
     });
     insertSetting.run({
       id: 'set-03',
       setting_key: 'COLLEGE_NAME',
       setting_value: 'National Institute of Engineering and Technology',
       description: 'Institution banner header'
+    });
+    insertSetting.run({
+      id: 'set-04',
+      setting_key: 'MIN_ATTENDANCE_THRESHOLD',
+      setting_value: '75',
+      description: 'Minimum required attendance percentage threshold'
+    });
+    insertSetting.run({
+      id: 'set-05',
+      setting_key: 'DEMO_MODE_ENABLED',
+      setting_value: 'false',
+      description: 'Accelerated simulation mode (1 real min = 10 simulated mins)'
     });
 
     // 11. Today's ACTIVE Attendance Session
@@ -310,20 +326,31 @@ export function runSeed() {
     const sessionId = `session-today-${classId}-p2`;
 
     db.prepare(`
-      INSERT OR REPLACE INTO attendance_sessions (id, class_id, subject_id, teacher_id, date, period_number, timetable_version_id, status, started_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', datetime('now', '-10 minutes'))
+      INSERT OR REPLACE INTO attendance_sessions (id, class_id, subject_id, teacher_id, date, period_number, timetable_version_id, status, started_at, active_window)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', datetime('now', '-10 minutes'), 'BOTH')
     `).run(sessionId, classId, 'sub-ec301', 't-001', today, 2, tv1Id);
 
     // 12. Seed Live Attendance: 42 Students Marked PRESENT!
     // Students 25EC002 to 25EC043 are marked present (42 students).
     // Student 25EC001 is NOT yet marked (so demo student 25EC001 can mark attendance -> Present increments 42 to 43!)
     const insertRecord = db.prepare(`
-      INSERT OR REPLACE INTO attendance_records (id, student_id, class_id, subject_id, teacher_id, date, period, timestamp, status, authentication_method, timetable_version_id, attendance_session_id)
-      VALUES (@id, @student_id, @class_id, @subject_id, @teacher_id, @date, @period, @timestamp, @status, @authentication_method, @timetable_version_id, @attendance_session_id)
+      INSERT OR REPLACE INTO attendance_records (
+        id, student_id, class_id, subject_id, teacher_id, date, period, timestamp,
+        status, authentication_method, first_session, second_session,
+        timestamp_first, timestamp_second, final_status,
+        timetable_version_id, attendance_session_id
+      )
+      VALUES (
+        @id, @student_id, @class_id, @subject_id, @teacher_id, @date, @period, @timestamp,
+        @status, @authentication_method, @first_session, @second_session,
+        @timestamp_first, @timestamp_second, @final_status,
+        @timetable_version_id, @attendance_session_id
+      )
     `);
 
     for (let i = 2; i <= 43; i++) {
       const stu = studentMap[i - 1];
+      const ts = new Date(Date.now() - (44 - i) * 12000).toISOString();
       insertRecord.run({
         id: `att-today-p2-${stu.student_id}`,
         student_id: stu.id,
@@ -332,9 +359,14 @@ export function runSeed() {
         teacher_id: 't-001',
         date: today,
         period: 2,
-        timestamp: new Date(Date.now() - (44 - i) * 12000).toISOString(),
+        timestamp: ts,
         status: 'PRESENT',
         authentication_method: 'BIOMETRIC',
+        first_session: 'VERIFIED',
+        second_session: 'VERIFIED',
+        timestamp_first: ts,
+        timestamp_second: ts,
+        final_status: 'PRESENT',
         timetable_version_id: tv1Id,
         attendance_session_id: sessionId
       });
@@ -348,14 +380,16 @@ export function runSeed() {
       const pastSessionId = `session-past-${pastDate}-p1`;
 
       db.prepare(`
-        INSERT OR REPLACE INTO attendance_sessions (id, class_id, subject_id, teacher_id, date, period_number, timetable_version_id, status, started_at, closed_at)
-        VALUES (?, ?, ?, ?, ?, 1, ?, 'CLOSED', datetime('now', '-${daysAgo} days'), datetime('now', '-${daysAgo} days', '+50 minutes'))
+        INSERT OR REPLACE INTO attendance_sessions (id, class_id, subject_id, teacher_id, date, period_number, timetable_version_id, status, started_at, closed_at, active_window)
+        VALUES (?, ?, ?, ?, ?, 1, ?, 'CLOSED', datetime('now', '-${daysAgo} days'), datetime('now', '-${daysAgo} days', '+50 minutes'), 'BOTH')
       `).run(pastSessionId, classId, 'sub-ec301', 't-001', pastDate, tv1Id);
 
       for (let i = 1; i <= 58; i++) {
         const stu = studentMap[i - 1];
-        // 90% attendance rate for realism (absent if roll % 10 === 0)
+        // 90% attendance rate for realism (absent if roll % 9 === 0)
         const isPresent = i % 9 !== 0;
+        const ts1 = new Date(pastDateObj.getTime() + 1000 * 60 * 2).toISOString();
+        const ts2 = new Date(pastDateObj.getTime() + 1000 * 60 * 46).toISOString();
         insertRecord.run({
           id: `att-${pastDate}-p1-${stu.student_id}`,
           student_id: stu.id,
@@ -364,9 +398,14 @@ export function runSeed() {
           teacher_id: 't-001',
           date: pastDate,
           period: 1,
-          timestamp: new Date(pastDateObj.getTime() + 1000 * 60 * 15).toISOString(),
+          timestamp: ts2,
           status: isPresent ? 'PRESENT' : 'ABSENT',
           authentication_method: 'BIOMETRIC',
+          first_session: isPresent ? 'VERIFIED' : 'NOT_VERIFIED',
+          second_session: isPresent ? 'VERIFIED' : 'NOT_VERIFIED',
+          timestamp_first: isPresent ? ts1 : null,
+          timestamp_second: isPresent ? ts2 : null,
+          final_status: isPresent ? 'PRESENT' : 'ABSENT',
           timetable_version_id: tv1Id,
           attendance_session_id: pastSessionId
         });
@@ -376,12 +415,12 @@ export function runSeed() {
     // 14. Audit Log initial entry
     db.prepare(`
       INSERT INTO audit_logs (id, user_id, role, action, description, ip_address, device_info)
-      VALUES (?, ?, 'SYSTEM', 'SYSTEM_INITIALIZATION', 'Database seeded with 58 students and initial timetable version 1', '127.0.0.1', 'Local Server')
+      VALUES (?, ?, 'SYSTEM', 'SYSTEM_INITIALIZATION', 'Database seeded with 59 students and initial timetable version 1', '127.0.0.1', 'Local Server')
     `).run(uuidv4(), adminUserId);
   });
 
   seedTransaction();
-  console.log('Database seeded successfully with 58 students, demo accounts, timetable v1, and active session!');
+  console.log('Database seeded successfully with 59 students, demo accounts, timetable v1, and active session!');
 }
 
 // If executed directly

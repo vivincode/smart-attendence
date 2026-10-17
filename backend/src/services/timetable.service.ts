@@ -253,4 +253,221 @@ export class TimetableService {
       ORDER BY tv.version_number DESC
     `).all(classId);
   }
+
+  /**
+   * Compute OLD vs NEW diff between published timetable and draft (or two versions)
+   */
+  static getDiff(classId = 'class-ece-c', oldVersionId?: string, newVersionId?: string) {
+    const published = oldVersionId
+      ? { version: db.prepare('SELECT * FROM timetable_versions WHERE id = ?').get(oldVersionId) as any, entries: db.prepare(`
+          SELECT te.*, s.name as subject_name, s.code as subject_code, u.name as teacher_name
+          FROM timetable_entries te
+          LEFT JOIN subjects s ON te.subject_id = s.id
+          LEFT JOIN teachers t ON te.teacher_id = t.id
+          LEFT JOIN users u ON t.user_id = u.id
+          WHERE te.timetable_version_id = ?
+        `).all(oldVersionId) as any[] }
+      : this.getActiveTimetable(classId);
+
+    const draft = newVersionId
+      ? { draft: db.prepare('SELECT * FROM timetable_versions WHERE id = ?').get(newVersionId) as any, entries: db.prepare(`
+          SELECT te.*, s.name as subject_name, s.code as subject_code, u.name as teacher_name
+          FROM timetable_entries te
+          LEFT JOIN subjects s ON te.subject_id = s.id
+          LEFT JOIN teachers t ON te.teacher_id = t.id
+          LEFT JOIN users u ON t.user_id = u.id
+          WHERE te.timetable_version_id = ?
+        `).all(newVersionId) as any[] }
+      : this.getDraftTimetable(classId);
+
+    const oldMap = new Map<string, any>();
+    for (const e of (published.entries || []) as any[]) {
+      oldMap.set(`${e.day}:${e.period_number}`, e);
+    }
+
+    const newMap = new Map<string, any>();
+    for (const e of (draft.entries || []) as any[]) {
+      newMap.set(`${e.day}:${e.period_number}`, e);
+    }
+
+    const allKeys = new Set<string>([...oldMap.keys(), ...newMap.keys()]);
+    const changes: any[] = [];
+
+    for (const key of allKeys) {
+      const oldE = oldMap.get(key);
+      const newE = newMap.get(key);
+      const [day, pStr] = key.split(':');
+      const periodNumber = Number(pStr);
+
+      if (oldE && newE) {
+        const isModified =
+          oldE.subject_id !== newE.subject_id ||
+          oldE.teacher_id !== newE.teacher_id ||
+          oldE.room !== newE.room;
+        if (isModified) {
+          changes.push({
+            day,
+            periodNumber,
+            changeType: 'MODIFIED',
+            oldSubject: `${oldE.subject_code || ''} ${oldE.subject_name || ''}`.trim(),
+            newSubject: `${newE.subject_code || ''} ${newE.subject_name || ''}`.trim(),
+            oldTeacher: oldE.teacher_name || oldE.teacher_id,
+            newTeacher: newE.teacher_name || newE.teacher_id,
+            oldRoom: oldE.room,
+            newRoom: newE.room
+          });
+        }
+      } else if (!oldE && newE) {
+        changes.push({
+          day,
+          periodNumber,
+          changeType: 'ADDED',
+          oldSubject: '—',
+          newSubject: `${newE.subject_code || ''} ${newE.subject_name || ''}`.trim(),
+          oldTeacher: '—',
+          newTeacher: newE.teacher_name || newE.teacher_id,
+          oldRoom: '—',
+          newRoom: newE.room
+        });
+      } else if (oldE && !newE && (draft.entries || []).length > 0) {
+        changes.push({
+          day,
+          periodNumber,
+          changeType: 'REMOVED',
+          oldSubject: `${oldE.subject_code || ''} ${oldE.subject_name || ''}`.trim(),
+          newSubject: '—',
+          oldTeacher: oldE.teacher_name || oldE.teacher_id,
+          newTeacher: '—',
+          oldRoom: oldE.room,
+          newRoom: '—'
+        });
+      }
+    }
+
+    return {
+      oldVersion: published.version?.version_number || 1,
+      newVersion: draft.draft?.version_number || (published.version?.version_number || 1) + 1,
+      hasDraft: Boolean(draft.draft),
+      changeCount: changes.length,
+      changes
+    };
+  }
+
+  /**
+   * Import timetable from CSV text or JSON rows: Validate -> Save Draft -> Return Preview & Diff
+   */
+  static importTimetable(classId: string, payload: { csvText?: string; rows?: any[]; notes?: string }, userId: string) {
+    const validDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+    let rawRows: any[] = [];
+
+    if (Array.isArray(payload.rows)) {
+      rawRows = payload.rows;
+    } else if (typeof payload.csvText === 'string' && payload.csvText.trim()) {
+      const lines = payload.csvText.trim().split(/\r?\n/).filter(l => l.trim());
+      if (lines.length < 2) {
+        throw new Error('CSV must contain a header row and at least one data row.');
+      }
+      const headers = lines[0].split(',').map(h => h.trim().toLowerCase().replace(/[^a-z0-9_]/g, ''));
+      for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].split(',').map(c => c.trim().replace(/^"|"$/g, ''));
+        const rowObj: any = {};
+        headers.forEach((h, idx) => {
+          rowObj[h] = cols[idx] || '';
+        });
+        rawRows.push(rowObj);
+      }
+    } else {
+      throw new Error('Provide either csvText or rows array for timetable import.');
+    }
+
+    const errors: string[] = [];
+    const validatedEntries: TimetableEntryInput[] = [];
+
+    for (let idx = 0; idx < rawRows.length; idx++) {
+      const r = rawRows[idx];
+      const dayRaw = String(r.day || r.dayofweek || '').trim();
+      const matchedDay = validDays.find(d => d.toLowerCase() === dayRaw.toLowerCase());
+      if (!matchedDay) {
+        errors.push(`Row ${idx + 1}: Invalid day "${dayRaw}". Must be Monday..Friday.`);
+        continue;
+      }
+
+      const periodNum = Number(r.period_number ?? r.period ?? r.periodnumber ?? 0);
+      const periodDef = db.prepare('SELECT * FROM period_definitions WHERE period_number = ?').get(periodNum) as any;
+      if (!periodDef || periodDef.is_break || periodDef.is_lunch) {
+        errors.push(`Row ${idx + 1}: Invalid or break period number "${periodNum}".`);
+        continue;
+      }
+
+      const subKey = String(r.subject_id || r.subject_code || r.subjectcode || r.subject || '').trim();
+      let subject = db.prepare('SELECT * FROM subjects WHERE id = ? OR UPPER(code) = UPPER(?) OR UPPER(name) = UPPER(?)').get(subKey, subKey, subKey) as any;
+      if (!subject && subKey) {
+        // Auto-register subject if code is new
+        const newSubId = `sub-${subKey.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+        db.prepare(`
+          INSERT OR IGNORE INTO subjects (id, code, name, department, semester, credits)
+          VALUES (?, ?, ?, 'ECE', 5, 4)
+        `).run(newSubId, subKey.toUpperCase(), r.subject_name || subKey.toUpperCase());
+        subject = db.prepare('SELECT * FROM subjects WHERE id = ?').get(newSubId) as any;
+      }
+
+      const teaKey = String(r.teacher_id || r.teacher_code || r.teachercode || r.teacher || 't-001').trim();
+      let teacher = db.prepare(`
+        SELECT t.* FROM teachers t
+        JOIN users u ON t.user_id = u.id
+        WHERE t.id = ? OR UPPER(t.teacher_id) = UPPER(?) OR UPPER(u.name) = UPPER(?)
+      `).get(teaKey, teaKey, teaKey) as any;
+      if (!teacher) {
+        teacher = db.prepare('SELECT * FROM teachers ORDER BY id ASC LIMIT 1').get() as any;
+      }
+
+      const room = String(r.room || 'ECE-302').trim();
+
+      if (subject && teacher) {
+        validatedEntries.push({
+          day: matchedDay as any,
+          period_number: periodNum,
+          subject_id: subject.id,
+          teacher_id: teacher.id,
+          room
+        });
+      } else {
+        errors.push(`Row ${idx + 1}: Could not resolve subject (${subKey}) or teacher (${teaKey}).`);
+      }
+    }
+
+    if (validatedEntries.length === 0) {
+      throw new Error(`Timetable validation failed: ${errors.join('; ') || 'No valid rows found.'}`);
+    }
+
+    // Merge imported entries onto existing active entries so partial day imports preserve other days
+    const currentActive = this.getActiveTimetable(classId);
+    const mergedMap = new Map<string, TimetableEntryInput>();
+    for (const e of (currentActive.entries || []) as any[]) {
+      mergedMap.set(`${e.day}:${e.period_number}`, {
+        day: e.day,
+        period_number: e.period_number,
+        subject_id: e.subject_id,
+        teacher_id: e.teacher_id,
+        room: e.room
+      });
+    }
+    for (const ve of validatedEntries) {
+      mergedMap.set(`${ve.day}:${ve.period_number}`, ve);
+    }
+
+    const finalEntries = Array.from(mergedMap.values());
+    const draftResult = this.saveDraft(classId, finalEntries, userId, payload.notes || `Imported ${validatedEntries.length} timetable entries`);
+    const diff = this.getDiff(classId);
+
+    return {
+      valid: true,
+      importedCount: validatedEntries.length,
+      totalDraftEntries: finalEntries.length,
+      warnings: errors,
+      draft: draftResult.draft,
+      entries: draftResult.entries,
+      diff
+    };
+  }
 }

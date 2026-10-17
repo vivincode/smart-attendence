@@ -1,21 +1,57 @@
 import React, { useState, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 import { TimetableVersion, TimetableEntry } from '../types';
 import {
   Calendar, History, FileText, CheckCircle2, RotateCcw,
-  Save, Send, AlertTriangle, BookOpen, Clock, Users, ArrowRight, ShieldAlert
+  Save, Send, AlertTriangle, BookOpen, Clock, Users, ArrowRight, ShieldAlert,
+  Download, BarChart3
 } from 'lucide-react';
 
+import { GlassSurface } from '../components/GlassSurface';
+
 export const TutorDashboard: React.FC = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+
   const [activeTab, setActiveTab] = useState<'TIMETABLE' | 'VERSIONS' | 'REPORTS' | 'STUDENTS'>('TIMETABLE');
   const [activeTimetable, setActiveTimetable] = useState<any>(null);
   const [draftTimetable, setDraftTimetable] = useState<any>(null);
   const [versions, setVersions] = useState<TimetableVersion[]>([]);
   const [metadata, setMetadata] = useState<any>(null);
   const [students, setStudents] = useState<any[]>([]);
+  const [subjectReports, setSubjectReports] = useState<any[]>([]);
+  const [dailyReport, setDailyReport] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Synchronize activeTab with URL pathname
+  useEffect(() => {
+    const path = location.pathname.toLowerCase();
+    if (path.includes('/tutor/timetable')) {
+      setActiveTab('TIMETABLE');
+    } else if (path.includes('/tutor/versions')) {
+      setActiveTab('VERSIONS');
+    } else if (path.includes('/tutor/reports')) {
+      setActiveTab('REPORTS');
+    } else if (path === '/tutor' || path === '/tutor/' || path.includes('/tutor/students')) {
+      setActiveTab('STUDENTS');
+    }
+  }, [location.pathname]);
+
+  const handleTabChange = (tabId: typeof activeTab) => {
+    setActiveTab(tabId);
+    const routeMap: Record<typeof activeTab, string> = {
+      STUDENTS: '/tutor',
+      TIMETABLE: '/tutor/timetable',
+      VERSIONS: '/tutor/versions',
+      REPORTS: '/tutor/reports'
+    };
+    if (routeMap[tabId] && location.pathname !== routeMap[tabId]) {
+      navigate(routeMap[tabId]);
+    }
+  };
 
   // Editable grid state: day -> period -> entry
   const [gridEntries, setGridEntries] = useState<Record<string, Record<number, any>>>({});
@@ -28,12 +64,14 @@ export const TutorDashboard: React.FC = () => {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [ttRes, draftRes, verRes, metaRes, stuRes] = await Promise.all([
+      const [ttRes, draftRes, verRes, metaRes, stuRes, subReportRes, dailyReportRes] = await Promise.all([
         api.getActiveTimetable('class-ece-c'),
         api.getTimetableDraft('class-ece-c'),
         api.getTimetableVersions('class-ece-c'),
         api.getTimetableMetadata(),
-        api.getStudents('class-ece-c')
+        api.getStudents('class-ece-c'),
+        api.getSubjectReport('class-ece-c').catch(() => ({ success: false, data: [] })),
+        api.getDailyReport(undefined, 'class-ece-c').catch(() => ({ success: false, data: null }))
       ]);
 
       if (ttRes.success) setActiveTimetable(ttRes.data);
@@ -41,6 +79,8 @@ export const TutorDashboard: React.FC = () => {
       if (verRes.success) setVersions(verRes.data);
       if (metaRes.success) setMetadata(metaRes.data);
       if (stuRes.success) setStudents(stuRes.data);
+      if (subReportRes?.success && subReportRes.data) setSubjectReports(subReportRes.data);
+      if (dailyReportRes?.success && dailyReportRes.data) setDailyReport(dailyReportRes.data);
 
       // Populate grid with published or draft entries
       const sourceEntries: TimetableEntry[] =
@@ -182,47 +222,55 @@ export const TutorDashboard: React.FC = () => {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
       {/* Header */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <GlassSurface variant="panel" blur="lg" className="p-6 border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Class Tutor Workspace</h1>
-            <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-indigo-100 text-indigo-800 border border-indigo-200">
+            <h1 className="text-2xl font-bold text-white tracking-tight">Class Tutor Workspace</h1>
+            <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
               ECE-C
             </span>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
+          <p className="text-sm text-slate-400 mt-1">
             Dr. K. S. Ramanujam (Class Tutor) • Active Published Version: {activeTimetable?.version?.version_number ? `v${activeTimetable.version.version_number}` : 'None'}
           </p>
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+        <div className="flex items-center bg-white/5 p-1 rounded-xl text-xs font-semibold gap-1 border border-white/10">
           <button
-            onClick={() => setActiveTab('TIMETABLE')}
+            onClick={() => handleTabChange('STUDENTS')}
             className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition ${
-              activeTab === 'TIMETABLE' ? 'bg-white text-indigo-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              activeTab === 'STUDENTS' ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-500/40 shadow-sm' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Users className="w-4 h-4" /> Class Overview ({students.length})
+          </button>
+          <button
+            onClick={() => handleTabChange('TIMETABLE')}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition ${
+              activeTab === 'TIMETABLE' ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-500/40 shadow-sm' : 'text-slate-400 hover:text-white'
             }`}
           >
             <Calendar className="w-4 h-4" /> Timetable Editor
           </button>
           <button
-            onClick={() => setActiveTab('VERSIONS')}
+            onClick={() => handleTabChange('VERSIONS')}
             className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition ${
-              activeTab === 'VERSIONS' ? 'bg-white text-indigo-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              activeTab === 'VERSIONS' ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-500/40 shadow-sm' : 'text-slate-400 hover:text-white'
             }`}
           >
             <History className="w-4 h-4" /> Version History ({versions.length})
           </button>
           <button
-            onClick={() => setActiveTab('STUDENTS')}
+            onClick={() => handleTabChange('REPORTS')}
             className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition ${
-              activeTab === 'STUDENTS' ? 'bg-white text-indigo-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              activeTab === 'REPORTS' ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-500/40 shadow-sm' : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Users className="w-4 h-4" /> Students ({students.length})
+            <FileText className="w-4 h-4" /> Class Reports
           </button>
         </div>
-      </div>
+      </GlassSurface>
 
       {/* Alerts */}
       {message && (
@@ -477,6 +525,93 @@ export const TutorDashboard: React.FC = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: CLASS REPORTS */}
+      {activeTab === 'REPORTS' && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Class ECE-C Attendance Reports</h2>
+              <p className="text-xs text-slate-500">Official class-level summary and subject breakdown</p>
+            </div>
+            <a
+              href={api.exportFilteredCsvUrl({ classId: 'class-ece-c' })}
+              download
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm transition"
+            >
+              <Download className="w-4 h-4" /> Export CSV
+            </a>
+          </div>
+
+          {/* Daily Attendance Summary */}
+          {dailyReport && (
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+                <div className="text-xs font-semibold text-slate-500 uppercase">Today's Date</div>
+                <div className="text-lg font-black text-slate-900 mt-1 font-mono">{dailyReport.date || 'Today'}</div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+                <div className="text-xs font-semibold text-slate-500 uppercase">Total Present</div>
+                <div className="text-2xl font-black text-emerald-600 mt-1">{dailyReport.presentCount ?? dailyReport.present ?? 0}</div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+                <div className="text-xs font-semibold text-slate-500 uppercase">Total Absent</div>
+                <div className="text-2xl font-black text-rose-600 mt-1">{dailyReport.absentCount ?? dailyReport.absent ?? 0}</div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
+                <div className="text-xs font-semibold text-slate-500 uppercase">Attendance Rate</div>
+                <div className="text-2xl font-black text-indigo-700 mt-1">{Math.round(dailyReport.attendanceRate ?? dailyReport.percentage ?? 0)}%</div>
+              </div>
+            </div>
+          )}
+
+          {/* Subject Breakdown Table */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="p-6 border-b border-slate-200">
+              <h3 className="text-base font-bold text-slate-900">Subject Breakdown for Class ECE-C</h3>
+              <p className="text-xs text-slate-500">Attendance percentages per enrolled subject</p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-slate-600 text-xs uppercase tracking-wider font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="px-6 py-3">Subject</th>
+                    <th className="px-6 py-3">Faculty</th>
+                    <th className="px-6 py-3">Present</th>
+                    <th className="px-6 py-3">Total Records</th>
+                    <th className="px-6 py-3">Attendance Rate</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-medium">
+                  {subjectReports.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-slate-400">
+                        No subject records found.
+                      </td>
+                    </tr>
+                  ) : (
+                    subjectReports.map((sub: any) => (
+                      <tr key={sub.subjectId || sub.subject_id || sub.id} className="hover:bg-slate-50">
+                        <td className="px-6 py-3 font-bold text-slate-800">
+                          {sub.subjectCode || sub.subject_code || sub.code} - {sub.subjectName || sub.subject_name || sub.name}
+                        </td>
+                        <td className="px-6 py-3 text-xs text-slate-600">
+                          {sub.teacherName || sub.teacher_name || 'Assigned Faculty'}
+                        </td>
+                        <td className="px-6 py-3 text-emerald-600 font-bold">{sub.presentCount ?? sub.present_count ?? 0}</td>
+                        <td className="px-6 py-3 text-slate-500">{sub.totalRecords ?? sub.total_records ?? 0}</td>
+                        <td className="px-6 py-3 font-bold text-indigo-900">
+                          {Math.round(sub.percentage ?? sub.attendance_rate ?? 0)}%
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

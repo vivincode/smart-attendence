@@ -16,9 +16,9 @@ import java.util.Locale
 /**
  * Authoritative Classroom Time Synchronization Manager
  *
- * Synchronizes local device display with the ESP32 RTC / Classroom server time.
- * Calculates clock delta offset and ticks locally second-by-second so the student
- * sees the exact classroom time regardless of local phone clock deviations.
+ * Automatically pushes the mobile device's real local date and time to the
+ * standalone ESP32 Classroom Gateway upon Wi-Fi connection, and keeps the UI
+ * clock synchronized second-by-second.
  */
 class TimeSyncManager(
     private val repository: AttendanceRepository,
@@ -26,10 +26,13 @@ class TimeSyncManager(
 ) {
     private var timeDeltaOffsetMs: Long = 0L
 
-    private val _authoritativeTime = MutableStateFlow("10:00:00")
+    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+    private val _authoritativeTime = MutableStateFlow(timeFormat.format(Date()))
     val authoritativeTime: StateFlow<String> = _authoritativeTime.asStateFlow()
 
-    private val _authoritativeDate = MutableStateFlow("2026-09-20")
+    private val _authoritativeDate = MutableStateFlow(dateFormat.format(Date()))
     val authoritativeDate: StateFlow<String> = _authoritativeDate.asStateFlow()
 
     private val _isSynchronized = MutableStateFlow(false)
@@ -37,9 +40,6 @@ class TimeSyncManager(
 
     private val _remainingCountdownSeconds = MutableStateFlow(0)
     val remainingCountdownSeconds: StateFlow<Int> = _remainingCountdownSeconds.asStateFlow()
-
-    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
     init {
         // Start background second ticker
@@ -57,46 +57,55 @@ class TimeSyncManager(
             }
         }
 
-        // Trigger initial sync
+        // Trigger initial automatic time push & sync with ESP32 Gateway
         syncWithGateway()
     }
 
     fun syncWithGateway() {
         scope.launch(Dispatchers.IO) {
+            val now = Date()
+            val localDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now)
+            val localTime = SimpleDateFormat("HH:mm:ss", Locale.US).format(now)
+
+            // 1. Automatically push mobile phone's real local date & time to ESP32
+            val pushRes = repository.syncTime(localDate, localTime)
+            pushRes.onSuccess { syncResp ->
+                val respDate = syncResp.date?.takeIf { it.isNotBlank() } ?: localDate
+                val respTime = syncResp.time?.takeIf { it.isNotBlank() } ?: localTime
+                applyServerTime(respDate, respTime)
+                return@launch
+            }
+
+            // 2. Fallback to GET /api/time (which also carries X-Device-Date and X-Device-Time headers)
             val result = repository.getTime()
             result.onSuccess { timeResp ->
-                val serverTimeString = "${timeResp.date} ${timeResp.time}"
-                val parsedDate = try {
-                    SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse(serverTimeString)
-                } catch (e: Exception) {
-                    null
-                }
-
-                if (parsedDate != null) {
-                    timeDeltaOffsetMs = parsedDate.time - System.currentTimeMillis()
-                    _isSynchronized.value = true
-                    _authoritativeTime.value = timeResp.time
-                    _authoritativeDate.value = timeResp.date
-                }
+                val respDate = timeResp.date?.takeIf { it.isNotBlank() } ?: localDate
+                val respTime = timeResp.time?.takeIf { it.isNotBlank() } ?: localTime
+                applyServerTime(respDate, respTime)
             }.onFailure {
-                // Fallback to health endpoint date/time if available
+                // 3. Fallback to health endpoint date/time if available
                 val healthResult = repository.checkHealth()
                 healthResult.onSuccess { health ->
-                    if (health.time != null && health.date != null) {
-                        val parsed = try {
-                            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse("${health.date} ${health.time}")
-                        } catch (e: Exception) {
-                            null
-                        }
-                        if (parsed != null) {
-                            timeDeltaOffsetMs = parsed.time - System.currentTimeMillis()
-                            _isSynchronized.value = true
-                            _authoritativeTime.value = health.time
-                            _authoritativeDate.value = health.date
-                        }
+                    if (!health.time.isNullOrBlank() && !health.date.isNullOrBlank()) {
+                        applyServerTime(health.date, health.time)
                     }
                 }
             }
+        }
+    }
+
+    private fun applyServerTime(dateStr: String, timeStr: String) {
+        val parsedDate = try {
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).parse("$dateStr $timeStr")
+        } catch (_: Exception) {
+            null
+        }
+
+        if (parsedDate != null) {
+            timeDeltaOffsetMs = parsedDate.time - System.currentTimeMillis()
+            _isSynchronized.value = true
+            _authoritativeTime.value = timeStr
+            _authoritativeDate.value = dateStr
         }
     }
 

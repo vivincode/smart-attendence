@@ -5,6 +5,7 @@ import {
   Fingerprint, CheckCircle2, Clock, Calendar, BookOpen,
   Award, TrendingUp, AlertCircle, ShieldCheck
 } from 'lucide-react';
+import { GlassSurface } from '../components/GlassSurface';
 
 export const StudentPortal: React.FC = () => {
   const { user } = useAuth();
@@ -83,112 +84,113 @@ export const StudentPortal: React.FC = () => {
   };
 
   // Check if student already marked today for Period 2
+  const todayDate = (sessionInfo?.session?.date || sessionInfo?.today || new Date().toISOString()).split('T')[0];
   const alreadyMarked = attendanceData?.records?.some(
-    (r: any) => r.period === 2 && r.date === (sessionInfo?.session?.date || new Date().toISOString().split('T')[0])
+    (r: any) => r.period === 2 && (r.date || '').split('T')[0] === todayDate
   );
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-6 space-y-6">
       {/* Student Profile Header */}
-      <div className="bg-gradient-to-r from-sky-600 to-indigo-700 rounded-3xl p-6 text-white shadow-lg">
+      <GlassSurface variant="panel" blur="lg" className="p-6 text-white border border-white/10 shadow-xl">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <div className="h-14 w-14 rounded-2xl bg-white/20 backdrop-blur border border-white/30 flex items-center justify-center text-xl font-bold">
+            <div className="h-14 w-14 rounded-2xl bg-sky-500/20 backdrop-blur border border-sky-400/30 flex items-center justify-center text-xl font-bold text-sky-200">
               {user?.name?.charAt(0) || 'S'}
             </div>
             <div>
-              <h1 className="text-xl sm:text-2xl font-black">{user?.name || 'Aarav Sharma'}</h1>
-              <p className="text-xs text-sky-100 font-mono mt-0.5">
+              <h1 className="text-xl sm:text-2xl font-black text-white">{user?.name || 'Aarav Sharma'}</h1>
+              <p className="text-xs text-slate-400 font-mono mt-0.5">
                 ID: {studentId} • Class: ECE-C (Roll #{user?.rollNumber || 1})
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/10 backdrop-blur border border-white/20">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" /> Biometric Registered
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-white/10 backdrop-blur border border-white/20 text-slate-200">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> Biometric Registered
             </span>
           </div>
         </div>
 
         {/* Quick Analytics Bar */}
-        <div className="grid grid-cols-3 gap-3 mt-6 pt-6 border-t border-white/20 text-center">
+        <div className="grid grid-cols-3 gap-3 mt-6 pt-6 border-t border-white/10 text-center">
           <div>
-            <div className="text-xs text-sky-200">Overall Turnout</div>
-            <div className="text-2xl font-black mt-0.5">
+            <div className="text-xs text-slate-400">Overall Turnout</div>
+            <div className="text-2xl font-black text-white mt-0.5">
               {attendanceData?.summary?.percentage ?? 92}%
             </div>
           </div>
           <div>
-            <div className="text-xs text-sky-200">Classes Attended</div>
-            <div className="text-2xl font-black mt-0.5">
+            <div className="text-xs text-slate-400">Classes Attended</div>
+            <div className="text-2xl font-black text-emerald-400 mt-0.5">
               {attendanceData?.summary?.present ?? 4}
             </div>
           </div>
           <div>
-            <div className="text-xs text-sky-200">Missed</div>
-            <div className="text-2xl font-black mt-0.5">
+            <div className="text-xs text-slate-400">Missed</div>
+            <div className="text-2xl font-black text-rose-400 mt-0.5">
               {attendanceData?.summary?.absent ?? 0}
             </div>
           </div>
         </div>
-      </div>
+      </GlassSurface>
 
       {/* Messages */}
       {errorMessage && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-rose-800 text-sm font-medium flex items-center gap-2">
-          <AlertCircle className="w-5 h-5 text-rose-600 flex-shrink-0" />
+        <div className="p-4 bg-rose-500/20 border border-rose-500/40 rounded-2xl text-rose-200 text-sm font-medium flex items-center gap-2 backdrop-blur-md">
+          <AlertCircle className="w-5 h-5 text-rose-400 flex-shrink-0" />
           <span>{errorMessage}</span>
         </div>
       )}
 
       {successResult && (
-        <div className="p-5 bg-emerald-50 border border-emerald-300 rounded-2xl text-emerald-950 shadow-sm space-y-2">
-          <div className="flex items-center gap-2 font-bold text-base text-emerald-800">
-            <CheckCircle2 className="w-6 h-6 text-emerald-600" />
+        <div className="p-5 bg-emerald-500/20 border border-emerald-500/40 rounded-2xl text-emerald-100 shadow-sm space-y-2 backdrop-blur-md">
+          <div className="flex items-center gap-2 font-bold text-base text-emerald-300">
+            <CheckCircle2 className="w-6 h-6 text-emerald-400" />
             <span>✓ Attendance Marked Successfully!</span>
           </div>
-          <div className="text-xs text-emerald-900 grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-emerald-200">
-            <div><span className="font-semibold text-emerald-700">Subject:</span> {successResult.subjectName}</div>
-            <div><span className="font-semibold text-emerald-700">Period:</span> Period {successResult.period}</div>
-            <div><span className="font-semibold text-emerald-700">Time:</span> {new Date(successResult.timestamp).toLocaleTimeString()}</div>
-            <div><span className="font-semibold text-emerald-700">Auth Method:</span> Biometric</div>
+          <div className="text-xs text-emerald-200 grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-emerald-500/30">
+            <div><span className="font-semibold text-emerald-300">Subject:</span> {successResult.subjectName}</div>
+            <div><span className="font-semibold text-emerald-300">Period:</span> Period {successResult.period}</div>
+            <div><span className="font-semibold text-emerald-300">Time:</span> {new Date(successResult.timestamp).toLocaleTimeString()}</div>
+            <div><span className="font-semibold text-emerald-300">Auth Method:</span> Biometric</div>
           </div>
         </div>
       )}
 
       {/* Active Period & Mark Attendance Card */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
+      <GlassSurface variant="panel" blur="lg" className="p-6 border border-white/10 space-y-5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="h-3 w-3 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-400">
               Current Active Class
             </span>
           </div>
-          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+          <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-300 font-mono">
             Period 2 (09:20 - 10:10)
           </span>
         </div>
 
-        <div className="border-l-4 border-sky-600 pl-4 py-1">
-          <h2 className="text-xl font-bold text-slate-900">
+        <div className="border-l-4 border-sky-500 pl-4 py-1">
+          <h2 className="text-xl font-bold text-white">
             Digital Signal Processing (EC301)
           </h2>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-400 mt-1">
             Prof. S. Meenakshi • Room ECE-302 • Class ECE-C
           </p>
         </div>
 
-        <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-200">
+        <div className="flex items-center justify-between p-4 bg-white/5 rounded-2xl border border-white/10">
           <div className="flex items-center gap-2 text-xs">
-            <span className="font-semibold text-slate-500">Session Status:</span>
+            <span className="font-semibold text-slate-400">Session Status:</span>
             {sessionInfo?.status === 'ACTIVE' ? (
-              <span className="font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">
+              <span className="font-bold text-emerald-300 bg-emerald-500/20 px-2 py-0.5 rounded border border-emerald-500/30">
                 ACTIVE
               </span>
             ) : (
-              <span className="font-bold text-slate-600 bg-slate-200 px-2 py-0.5 rounded">
+              <span className="font-bold text-slate-400 bg-white/5 px-2 py-0.5 rounded border border-white/10">
                 {sessionInfo?.status || 'NOT ACTIVE'}
               </span>
             )}
@@ -196,14 +198,14 @@ export const StudentPortal: React.FC = () => {
 
           <div>
             {alreadyMarked || successResult ? (
-              <div className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-100 text-emerald-800 font-bold text-xs border border-emerald-300">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <div className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500/20 text-emerald-300 font-bold text-xs border border-emerald-500/30">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                 <span>Attendance Already Marked</span>
               </div>
             ) : (
               <button
                 onClick={handleTriggerMarkAttendance}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm shadow-md shadow-sky-600/20 transition active:scale-95"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm shadow-lg shadow-sky-950/40 border border-sky-400/30 transition active:scale-95"
               >
                 <Fingerprint className="w-5 h-5" />
                 <span>MARK ATTENDANCE</span>
@@ -211,41 +213,41 @@ export const StudentPortal: React.FC = () => {
             )}
           </div>
         </div>
-      </div>
+      </GlassSurface>
 
       {/* Attendance History */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm">
-        <h3 className="font-bold text-slate-900 text-base mb-4 flex items-center gap-2">
-          <Calendar className="w-4 h-4 text-sky-600" /> Recent Attendance History
+      <GlassSurface variant="panel" blur="lg" className="p-6 border border-white/10">
+        <h3 className="font-bold text-white text-base mb-4 flex items-center gap-2">
+          <Calendar className="w-4 h-4 text-sky-400" /> Recent Attendance History
         </h3>
 
         <div className="space-y-2">
           {attendanceData?.records?.slice(0, 5).map((rec: any) => (
             <div
               key={rec.id}
-              className="flex items-center justify-between p-3 rounded-xl border border-slate-100 bg-slate-50/50 hover:bg-slate-50 transition text-xs"
+              className="flex items-center justify-between p-3 rounded-xl border border-white/5 bg-white/5 hover:bg-white/10 transition text-xs"
             >
               <div>
-                <div className="font-semibold text-slate-800">
+                <div className="font-semibold text-white">
                   {rec.subject_name} ({rec.subject_code})
                 </div>
-                <div className="text-slate-500 font-mono text-[11px] mt-0.5">
+                <div className="text-slate-400 font-mono text-[11px] mt-0.5">
                   {rec.date} • Period {rec.period} • Timetable v{rec.timetable_version}
                 </div>
               </div>
 
               <div className="flex items-center gap-3">
-                <span className="text-[11px] font-mono text-slate-500">
+                <span className="text-[11px] font-mono text-slate-400">
                   {new Date(rec.timestamp).toLocaleTimeString()}
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                <span className="px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                   PRESENT
                 </span>
               </div>
             </div>
           ))}
         </div>
-      </div>
+      </GlassSurface>
 
       {/* Biometric Scan Simulation Modal */}
       {showBiometricPrompt && (
@@ -256,14 +258,14 @@ export const StudentPortal: React.FC = () => {
             </div>
 
             <div>
-              <h3 className="text-lg font-bold text-slate-900">Biometric Verification</h3>
+              <h3 className="text-lg font-bold text-slate-900">Verify Attendance</h3>
               <p className="text-xs text-slate-500 mt-1">
-                Touch the sensor or verify face authentication on your device to confirm classroom attendance.
+                Use your registered biometric on your device to mark attendance.
               </p>
             </div>
 
             <div className="p-3 bg-slate-50 rounded-xl text-xs text-slate-600 text-left space-y-1">
-              <div><span className="font-semibold">Subject:</span> Digital Signal Processing</div>
+              <div><span className="font-semibold">Subject:</span> {sessionInfo?.session?.subject_name || 'Microprocessors & Microcontrollers'}</div>
               <div><span className="font-semibold">Period:</span> Period 2 (ECE-C)</div>
               <div><span className="font-semibold">Student:</span> {user?.name} ({studentId})</div>
             </div>

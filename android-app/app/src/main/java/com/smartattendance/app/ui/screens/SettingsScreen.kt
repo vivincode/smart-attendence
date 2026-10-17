@@ -1,6 +1,8 @@
 package com.smartattendance.app.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -31,11 +33,12 @@ fun SettingsScreen(
     var showIpDialog by remember { mutableStateOf(false) }
 
     val networkStatus by attendanceViewModel.networkStatus.collectAsState()
+    val scrollState = rememberScrollState()
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings") },
+                title = { Text("Settings", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
@@ -48,10 +51,16 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(scrollState)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("Classroom Gateway Configuration", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.outline)
+            Text(
+                "Classroom Gateway Configuration",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.outline
+            )
 
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -67,7 +76,7 @@ fun SettingsScreen(
                             Text("ESP32 Direct AP Status", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             Text(
                                 text = when (networkStatus) {
-                                    NetworkStatus.LOCAL_NETWORK, NetworkStatus.ONLINE -> "Connected to ESP32 (SMART-ATTENDANCE)"
+                                    NetworkStatus.LOCAL_NETWORK, NetworkStatus.ONLINE -> "Connected to ESP32 (ATTENDANCE-GATEWAY)"
                                     NetworkStatus.OFFLINE -> "Disconnected from ESP32 Access Point"
                                 },
                                 fontSize = 12.sp,
@@ -82,7 +91,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -98,12 +107,12 @@ fun SettingsScreen(
                         }
                     }
 
-                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Wi-Fi Access Point Details:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("• SSID: SMART-ATTENDANCE", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
-                        Text("• Password: Smart@123", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                        Text("• SSID: ATTENDANCE-GATEWAY", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                        Text("• Password: ECEC@2025", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
                         Text("• Gateway IP: 192.168.4.1 (Port 80)", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
                         Text("• Mode: Direct ESP32 Access Point (Zero Router / Zero Cloud)", fontSize = 11.sp, color = EmeraldAccent)
                     }
@@ -122,30 +131,32 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text("Biometric Authentication", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Enforce fingerprint/Face ID check-in", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Android System Biometric Verification", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Use registered device biometric (BiometricPrompt) for attendance", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Switch(checked = biometricEnabled, onCheckedChange = { biometricEnabled = it })
                     }
 
-                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Class Reminders", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             Text("Alerts when attendance session opens", fontSize = 12.sp, color = MaterialTheme.colorScheme.outline)
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         Switch(checked = notificationsEnabled, onCheckedChange = { notificationsEnabled = it })
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(modifier = Modifier.height(8.dp))
 
             OutlinedButton(
                 onClick = {
@@ -186,7 +197,10 @@ fun SettingsScreen(
                         onClick = {
                             tempUrl = RetrofitClient.DEFAULT_ESP32_URL
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Reset to Default (http://192.168.4.1)", fontSize = 12.sp)

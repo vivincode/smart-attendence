@@ -1,21 +1,23 @@
 # Smart Attendance System
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Classroom](https://img.shields.io/badge/Classroom-ECE--C%20(58%20Students)-brightgreen.svg)]()
+[![Classroom](https://img.shields.io/badge/Classroom-ECE--C%20(59%20Students)-brightgreen.svg)]()
 [![Architecture](https://img.shields.io/badge/Architecture-100%25%20Standalone%20%7C%20Zero--Cloud-orange.svg)]()
-[![Biometrics](https://img.shields.io/badge/Biometrics-Hardware%20Keystore%20Only-red.svg)]()
+[![Biometrics](https://img.shields.io/badge/Biometrics-Hardware%20Keystore%20ECDSA%20P--256-blueviolet.svg)]()
+[![Design](https://img.shields.io/badge/UI-Premium%20Glassmorphism-blue.svg)]()
 
-A complete, production-grade, offline-first Smart Classroom Attendance System engineered specifically for college classroom **ECE-C** (58 students, IDs: `25EC001`–`25EC058`, 8 configurable periods/day with morning break and lunch).
+A complete, production-grade, offline-first Smart Classroom Attendance System engineered specifically for college classroom **ECE-C** (59 official PSG iTech students, Register Numbers: `715526106119`–`715526106177`, 8 configurable periods/day with morning and lunch breaks).
 
 ---
 
 ## ⚡ Core Architectural Invariants
 
-* **100% Standalone & Zero Cloud**: Functions autonomously on a local classroom network, Wi-Fi router, or ESP32 SoftAP gateway. **Strictly zero reliance on SAP, SAP Cloud/APIs, Firebase, Supabase, or external internet.**
-* **Hardware Biometric Security**: Native Android `BiometricPrompt` with Hardware Keystore integration. **Zero biometric data (fingerprints, facial templates) is EVER stored or transmitted** over network or disk. Only hardware-backed verification status is exchanged.
+* **100% Standalone & Zero Cloud**: Functions autonomously on a local classroom network, Wi-Fi router, or ESP32 SoftAP gateway. **Strictly zero reliance on external internet, SAP, Firebase, Supabase, or cloud servers.**
+* **Hardware Biometric & ECDSA P-256 Device Binding**: Native Android `BiometricPrompt` unlocking hardware Android Keystore keys (EC P-256) to sign single-use server challenges. **Zero biometric templates or private keys are EVER transmitted or stored on server disks.**
+* **Two-Stage Classroom Attendance**: Authoritative check-ins tracked across both 1st Session (start 5m) and 2nd Session (end 5m) windows.
 * **Timetable Immutability**: Historical attendance records are permanently coupled to the timetable version under which they were recorded. Modifying or restoring timetables creates a new version; past attendance remains immutable and tamper-proof.
-* **Real-Time Synchronous State**: Native WebSockets broadcast live session state transitions (`NOT_STARTED` &rarr; `ACTIVE` &harr; `PAUSED` &rarr; `CLOSED`) and real-time attendance counter increments (e.g. 42 &rarr; 43).
-* **Accurate Offline Detection**: Strict 3-tier status reporting (`ONLINE`, `LOCAL NETWORK (OFFLINE-READY)`, `OFFLINE`). The system **never** reports attendance as marked unless verified by the local classroom backend.
+* **Real-Time Synchronous State**: Native WebSockets broadcast live session transitions (`NOT_STARTED` &rarr; `ACTIVE` &harr; `PAUSED` &rarr; `CLOSED`) and real-time live attendance roster updates across web and mobile clients.
+* **Premium Glassmorphic UI**: High-contrast, translucent frosted glass interfaces with dark navy backgrounds and zero clutter across Web and Mobile.
 
 ---
 
@@ -72,10 +74,10 @@ smart-attendance/
 
 ## 🔑 Demo Credentials
 
-| Role | Username | Password | Purpose |
+| Role | Username / Register No | Password | Purpose |
 | :--- | :--- | :--- | :--- |
-| **Student** | `25EC001` | `Demo@123` | First student in ECE-C (Biometric attendance marking) |
-| **Students (All 58)** | `25EC001` – `25EC058` | `Demo@123` | Full 58-student cohort of ECE-C |
+| **Student** | `715526106119` (or `25EC001`) | `Demo@123` | First student in ECE-C (Ritika S) |
+| **Students (All 59)** | `715526106119` – `715526106177` | `Demo@123` | Full 59-student cohort of ECE-C (PSG iTech) |
 | **Teacher** | `TEACHER001` | `Demo@123` | Active session management, live roster monitoring |
 | **Tutor** | `TUTOR001` | `Demo@123` | Timetable creation, drafts, publishing & restoring |
 | **Admin** | `ADMIN001` | `Demo@123` | Hardware ESP32 monitor, period timings, audit logs |
@@ -197,7 +199,7 @@ Every attendance request undergoes strict multi-variable validation:
 ### 3. Native Hardware Biometrics
 * Android Jetpack Compose screens interact directly with `androidx.biometric.BiometricPrompt`.
 * The server stores only `biometric_enabled = 1`.
-* No fingerprint images, minutiae data, or facial vectors ever leave the device hardware enclave.
+* No fingerprint images, minutiae data, or biometric templates ever leave the device hardware enclave.
 
 ---
 

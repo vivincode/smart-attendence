@@ -1,5 +1,9 @@
 package com.smartattendance.app.data.remote
 
+import com.google.gson.GsonBuilder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -50,8 +54,14 @@ object RetrofitClient {
 
     private val authInterceptor = Interceptor { chain ->
         val original = chain.request()
+        val now = Date()
+        val localDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now)
+        val localTime = SimpleDateFormat("HH:mm:ss", Locale.US).format(now)
+
         val builder = original.newBuilder()
             .header("X-Classroom-Network", "ESP32_DIRECT_AP")
+            .header("X-Device-Date", localDate)
+            .header("X-Device-Time", localTime)
             .header("Accept", "application/json")
 
         currentToken?.let {
@@ -76,6 +86,10 @@ object RetrofitClient {
             .build()
     }
 
+    private val gson by lazy {
+        GsonBuilder().disableHtmlEscaping().create()
+    }
+
     private var retrofitInstance: Retrofit? = null
 
     val apiService: ApiService
@@ -84,7 +98,7 @@ object RetrofitClient {
                 retrofitInstance = Retrofit.Builder()
                     .baseUrl(baseUrl)
                     .client(okHttpClient)
-                    .addConverterFactory(GsonConverterFactory.create())
+                    .addConverterFactory(GsonConverterFactory.create(gson))
                     .build()
             }
             return retrofitInstance!!.create(ApiService::class.java)

@@ -12,14 +12,14 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Repository orchestrating direct communication with the ESP32 Access Point REST API
+ * Repository orchestrating direct communication with the ESP32 Access Point / Classroom Server REST API
  * and local Room database caching.
  *
- * Standalone offline architecture:
- * - Direct ESP32 SoftAP communication at http://192.168.4.1/api/
- * - Zero external router, cloud, Firebase, or SAP dependency
- * - Native hardware biometrics: Zero biometric templates transmitted or stored
- * - Duplicate attendance protection and clear error handling
+ * Security Architecture:
+ * - Student Login: Register Number + Password
+ * - Device Binding: Android Keystore EC P-256 public key bound via /api/device/register
+ * - Attendance Verification: Single-use challenge (/api/attendance/challenge) + ECDSA signature (/api/attendance/verify)
+ * - Zero biometric templates or private keys ever leave the device
  */
 class AttendanceRepository(
     private val api: ApiService,
@@ -31,83 +31,189 @@ class AttendanceRepository(
 
     fun getTimetableForDay(day: String): Flow<List<TimetableEntity>> = dao.getTimetableForDay(day)
 
+    private fun parseErrorMessage(errorRaw: String, fallback: String): String {
+        return try {
+            val json = JsonParser.parseString(errorRaw).asJsonObject
+            json.get("message")?.asString ?: fallback
+        } catch (_: Exception) {
+            errorRaw.ifEmpty { fallback }
+        }
+    }
+
     /**
-     * Mark Attendance with ESP32 direct validation
-     * Offline rule: NEVER falsely claim success. Only confirm after ESP32 confirms it!
-     * Sends studentId and authenticationMethod: "BIOMETRIC" or "FACE_VERIFICATION".
+     * Authenticate student with Register Number + Password + Device Installation ID
      */
-    suspend fun markAttendance(
-        studentId: String,
-        period: Int = 2,
+    suspend fun login(
+        registerNumber: String,
+        password: String,
+        deviceInstallationId: String? = null
+    ): Result<LoginResponse> {
+        return try {
+            val response = api.login(
+                LoginRequest(
+                    username = registerNumber,
+                    registerNumber = registerNumber,
+                    password = password,
+                    deviceInstallationId = deviceInstallationId
+                )
+            )
+            if (response.isSuccessful && response.body() != null && response.body()!!.success) {
+                Result.success(response.body()!!)
+            } else {
+                val errorRaw = response.errorBody()?.string() ?: ""
+                val msg = parseErrorMessage(
+                    errorRaw,
+                    response.body()?.message ?: "Invalid Register Number or Password."
+                )
+                Result.failure(Exception(msg))
+            }
+        } catch (e: ConnectException) {
+            Result.failure(
+                Exception(
+                    "Cannot connect to Classroom Gateway at ${RetrofitClient.getBaseUrlWithoutApi()}.\n" +
+                        "Please ensure phone Wi-Fi is connected to 'ATTENDANCE-GATEWAY'."
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * GET /api/device/status
+     */
+    suspend fun getDeviceStatus(
+        studentRegisterNo: String,
+        deviceInstallationId: String
+    ): Result<DeviceStatusResponse> {
+        return try {
+            val response = api.getDeviceStatus(studentRegisterNo, deviceInstallationId)
+            if (response.isSuccessful && response.body() != null) {
+                Result.success(response.body()!!)
+            } else {
+                val errorRaw = response.errorBody()?.string() ?: ""
+                Result.failure(Exception(parseErrorMessage(errorRaw, "Failed to check device binding status.")))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * POST /api/device/register
+     */
+    suspend fun registerDevice(request: DeviceRegisterRequest): Result<DeviceRegisterResponse> {
+        return try {
+            val response = api.registerDevice(request)
+            if (response.isSuccessful && response.body() != null && response.body()!!.success) {
+                Result.success(response.body()!!)
+            } else {
+                val errorRaw = response.errorBody()?.string() ?: ""
+                val msg = parseErrorMessage(
+                    errorRaw,
+                    response.body()?.message ?: "Device registration rejected."
+                )
+                Result.failure(Exception(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Failed to register device."))
+        }
+    }
+
+    /**
+     * POST /api/attendance/challenge
+     */
+    suspend fun requestAttendanceChallenge(
+        studentRegisterNo: String,
+        deviceBindingId: String,
+        period: Int,
+        session: String
+    ): Result<AttendanceChallengeResponse> {
+        return try {
+            val response = api.requestAttendanceChallenge(
+                AttendanceChallengeRequest(
+                    studentRegisterNo = studentRegisterNo,
+                    deviceBindingId = deviceBindingId,
+                    period = period,
+                    session = session
+                )
+            )
+            if (response.isSuccessful && response.body() != null && response.body()!!.success) {
+                Result.success(response.body()!!)
+            } else {
+                val errorRaw = response.errorBody()?.string() ?: ""
+                val msg = parseErrorMessage(
+                    errorRaw,
+                    response.body()?.message ?: "Failed to issue attendance challenge."
+                )
+                Result.failure(Exception(msg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "Unable to request attendance challenge."))
+        }
+    }
+
+    /**
+     * POST /api/attendance/verify
+     * Submits single-use challenge + hardware-backed ECDSA/RSA signature to mark attendance
+     */
+    suspend fun verifyAttendance(
+        request: AttendanceVerifyRequest,
         subjectCode: String? = null,
-        authMethod: String = "BIOMETRIC"
+        subjectName: String? = null
     ): Result<Esp32AttendanceResponse> {
         return try {
-            val request = Esp32MarkAttendanceRequest(
-                studentId = studentId,
-                period = period,
-                authenticationMethod = authMethod
-            )
-
-            val response = api.markAttendance(request)
-
+            val response = api.verifyAttendance(request)
             if (response.isSuccessful && response.body() != null) {
                 val body = response.body()!!
-
                 if (body.success) {
                     val record = body.data
-                    val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                    val timeString = record?.markedAt ?: SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+                    val today = body.date ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                    val timeString = record?.markedAt ?: body.time ?: SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
 
-                    // Cache newly confirmed attendance into Room database
                     dao.insertAttendanceRecord(
                         AttendanceEntity(
-                            id = record?.recordId ?: "att-$studentId-$period",
-                            studentId = studentId,
-                            subjectName = body.subject ?: "Electronic Circuits",
-                            subjectCode = subjectCode ?: "EC302",
+                            id = record?.recordId ?: "att-${request.studentRegisterNo}-$today-p${request.period}",
+                            studentId = request.studentRegisterNo,
+                            subjectName = body.subject ?: subjectName ?: "Class Session",
+                            subjectCode = subjectCode ?: "--",
                             date = today,
-                            period = period,
-                            status = record?.status ?: "PRESENT",
+                            period = request.period,
+                            status = record?.finalStatus ?: body.finalStatus ?: record?.status ?: body.status ?: "PRESENT",
                             timestamp = timeString,
-                            authenticationMethod = authMethod,
-                            timetableVersion = record?.timetableVersion ?: 1
+                            authenticationMethod = "CRYPTO_BIOMETRIC",
+                            timetableVersion = record?.timetableVersion ?: body.timetableVersion ?: 1
                         )
                     )
-
                     Result.success(body)
                 } else {
-                    Result.failure(Exception(body.message ?: "Attendance rejected by ESP32 gateway."))
+                    Result.failure(Exception(body.message ?: "Cryptographic attendance verification failed."))
                 }
             } else {
-                // Read and parse error JSON from ESP32 (e.g. 400 Bad Request duplicate attendance)
                 val errorRaw = response.errorBody()?.string() ?: ""
-                val errorMessage = try {
-                    val json = JsonParser.parseString(errorRaw).asJsonObject
-                    json.get("message")?.asString ?: errorRaw
-                } catch (e: Exception) {
-                    errorRaw.ifEmpty { "ESP32 returned error code ${response.code()}" }
-                }
-
+                val errorMessage = parseErrorMessage(
+                    errorRaw,
+                    "Verification failed with status ${response.code()}"
+                )
                 Result.failure(Exception(errorMessage))
             }
         } catch (e: ConnectException) {
             Result.failure(
                 Exception(
                     "Cannot connect to ESP32 Gateway at ${RetrofitClient.getBaseUrlWithoutApi()}.\n" +
-                    "Please ensure phone Wi-Fi is connected to 'ESP32-ECEC-GATEWAY' (Password: ECEC@2025)."
+                        "Please ensure phone Wi-Fi is connected to 'ATTENDANCE-GATEWAY'."
                 )
             )
         } catch (e: SocketTimeoutException) {
             Result.failure(
-                Exception("ESP32 response timed out. Please verify your connection to 'ESP32-ECEC-GATEWAY' Wi-Fi.")
+                Exception("Gateway response timed out. Please verify your connection to 'ATTENDANCE-GATEWAY' Wi-Fi.")
             )
         } catch (e: UnknownHostException) {
             Result.failure(
-                Exception("Cannot resolve ESP32 Gateway. Make sure phone is connected to 'ESP32-ECEC-GATEWAY' (192.168.4.1).")
+                Exception("Cannot resolve Classroom Gateway. Make sure phone is connected to 'ATTENDANCE-GATEWAY' (192.168.4.1).")
             )
         } catch (e: Exception) {
-            Result.failure(Exception(e.message ?: "Failed to mark attendance on ESP32."))
+            Result.failure(Exception(e.message ?: "Failed to verify attendance signature."))
         }
     }
 
@@ -124,7 +230,7 @@ class AttendanceRepository(
                 Result.failure(Exception("ESP32 Health check failed (${response.code()})"))
             }
         } catch (e: ConnectException) {
-            Result.failure(Exception("Not connected to ESP32 Access Point (ESP32-ECEC-GATEWAY)."))
+            Result.failure(Exception("Not connected to ESP32 Access Point (ATTENDANCE-GATEWAY)."))
         } catch (e: Exception) {
             Result.failure(Exception("ESP32 Gateway unreachable: ${e.message}"))
         }
@@ -148,35 +254,67 @@ class AttendanceRepository(
     }
 
     /**
-     * GET /api/current-period
-     * Fetches active session from ESP32 and maps to CurrentSessionData
+     * POST /api/time/sync
+     * Automatically pushes mobile device local date/time to ESP32 when connected to ESP32 Wi-Fi
      */
-    suspend fun fetchCurrentSession(classId: String = "class-ece-c", period: Int = 2): Result<CurrentSessionData> {
+    suspend fun syncTime(date: String, time: String): Result<Esp32TimeResponse> {
         return try {
-            val response = api.getCurrentPeriod()
+            val response = api.syncTime(Esp32TimeSyncRequest(date = date, time = time))
+            if (response.isSuccessful && response.body() != null) {
+                Result.success(response.body()!!)
+            } else {
+                Result.failure(Exception("ESP32 time sync failed (${response.code()})"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("ESP32 time sync unavailable: ${e.message}"))
+        }
+    }
+
+    /**
+     * GET /api/current-period
+     * Fetches active session from ESP32 and maps to CurrentSessionData without hardcoded subject/teacher fallbacks
+     */
+    suspend fun fetchCurrentSession(
+        classId: String = "class-ece-c",
+        period: Int = 0,
+        studentId: String? = null
+    ): Result<CurrentSessionData> {
+        return try {
+            val response = api.getCurrentPeriod(studentId?.takeIf { it.isNotBlank() })
             if (response.isSuccessful && response.body() != null) {
                 val esp = response.body()!!
+                val resolvedPeriod = if (esp.period > 0) esp.period else (esp.data?.periodNumber ?: 0)
 
-                // If ESP32 returned nested data.session, use it; otherwise build from top-level fields
                 val sessionDto = esp.data?.session ?: SessionDto(
-                    id = "ses-ecec-p${esp.period}",
+                    id = "ses-ecec-p$resolvedPeriod",
                     class_id = esp.className ?: "ECE-C",
                     class_name = esp.className ?: "ECE-C",
-                    subject_id = esp.subjectCode ?: "EC302",
-                    subject_name = esp.subjectName ?: "Electronic Circuits",
-                    subject_code = esp.subjectCode ?: "EC302",
-                    teacher_name = esp.teacher ?: "Prof. S. Meenakshi",
-                    date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
-                    period_number = esp.period,
-                    status = esp.sessionStatus ?: "ACTIVE",
-                    timetable_version_id = "v${esp.timetableVersion ?: 1}"
+                    subject_id = esp.subjectCode ?: "--",
+                    subject_name = esp.subjectName ?: "No Active Subject",
+                    subject_code = esp.subjectCode ?: "--",
+                    teacher_name = esp.teacher ?: "--",
+                    room = esp.room ?: "E4-403",
+                    date = esp.date ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
+                    period_number = resolvedPeriod,
+                    status = esp.sessionStatus ?: "NOT_STARTED",
+                    timetable_version_id = "v${esp.timetableVersion ?: 1}",
+                    active_window = esp.activeWindow
                 )
 
                 val sessionData = CurrentSessionData(
                     session = sessionDto,
-                    status = esp.sessionStatus ?: "ACTIVE",
-                    today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
-                    periodNumber = esp.period
+                    status = esp.sessionStatus ?: esp.data?.status ?: "NOT_STARTED",
+                    today = esp.date ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
+                    periodNumber = resolvedPeriod,
+                    remainingSeconds = esp.remainingSeconds ?: esp.data?.remainingSeconds,
+                    isManualOverride = esp.isManualOverride ?: esp.data?.isManualOverride,
+                    firstSessionOpen = esp.firstSessionOpen ?: esp.data?.firstSessionOpen,
+                    secondSessionOpen = esp.secondSessionOpen ?: esp.data?.secondSessionOpen,
+                    activeWindow = esp.activeWindow ?: esp.data?.activeWindow ?: sessionDto.active_window,
+                    isBreak = esp.isBreak ?: esp.data?.isBreak,
+                    studentFirstSession = esp.studentFirstSession ?: esp.data?.studentFirstSession ?: "NOT_VERIFIED",
+                    studentSecondSession = esp.studentSecondSession ?: esp.data?.studentSecondSession ?: "NOT_VERIFIED",
+                    studentFinalStatus = esp.studentFinalStatus ?: esp.data?.studentFinalStatus ?: "NOT_MARKED"
                 )
 
                 Result.success(sessionData)
@@ -184,7 +322,7 @@ class AttendanceRepository(
                 Result.failure(Exception("Failed to fetch current period from ESP32"))
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Classroom network unavailable. Connect to 'SMART-ATTENDANCE' Wi-Fi."))
+            Result.failure(Exception("Classroom network unavailable. Connect to 'ATTENDANCE-GATEWAY' Wi-Fi."))
         }
     }
 
@@ -205,19 +343,19 @@ class AttendanceRepository(
 
                 for (day in daysOfWeek) {
                     for (p in periods) {
-                        val times = p.time?.split("-") ?: listOf("09:00", "09:50")
-                        val start = times.getOrNull(0)?.trim() ?: "09:00"
-                        val end = times.getOrNull(1)?.trim() ?: "09:50"
+                        val times = p.time?.split("-") ?: listOf("08:30", "09:20")
+                        val start = times.getOrNull(0)?.trim() ?: "08:30"
+                        val end = times.getOrNull(1)?.trim() ?: "09:20"
 
                         allEntities.add(
                             TimetableEntity(
                                 id = "$day-p${p.period}",
                                 day = day,
                                 periodNumber = p.period,
-                                subjectName = p.subjectName ?: p.name ?: "ECE Subject",
-                                subjectCode = p.subjectCode ?: "EC30${p.period}",
-                                teacherName = p.teacher ?: "Faculty In-Charge",
-                                room = p.room ?: "EC-101",
+                                subjectName = p.subjectName ?: p.name ?: "Subject P${p.period}",
+                                subjectCode = p.subjectCode ?: "P${p.period}",
+                                teacherName = p.teacher ?: "--",
+                                room = p.room ?: "E4-403",
                                 startTime = start,
                                 endTime = end,
                                 timetableVersion = versionNum
@@ -242,7 +380,7 @@ class AttendanceRepository(
 
     /**
      * GET /api/students
-     * Fetches roster of 58 students from ESP32
+     * Fetches roster of 59 students from ESP32
      */
     suspend fun fetchStudents(): Result<List<Esp32StudentDto>> {
         return try {
@@ -258,7 +396,7 @@ class AttendanceRepository(
     }
 
     /**
-     * Refresh student attendance history and cache to Room
+     * Refresh student attendance history and sync Room cache with authoritative ESP32 records
      */
     suspend fun refreshHistory(studentId: String): Result<StudentHistoryData> {
         return try {
@@ -280,7 +418,10 @@ class AttendanceRepository(
                         timetableVersion = r.timetable_version
                     )
                 }
-                dao.insertAttendanceList(entities)
+                dao.clearStudentAttendance(studentId)
+                if (entities.isNotEmpty()) {
+                    dao.insertAttendanceList(entities)
+                }
                 Result.success(data)
             } else {
                 Result.failure(Exception("No remote history available"))
@@ -296,5 +437,6 @@ class AttendanceRepository(
 
     suspend fun clearSession() {
         dao.clearProfile()
+        dao.clearAllAttendance()
     }
 }

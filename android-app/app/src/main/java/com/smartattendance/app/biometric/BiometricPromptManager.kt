@@ -4,75 +4,227 @@ import android.content.Context
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import java.security.Signature
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
 
-/**
- * Native Android BiometricPrompt Manager
- *
- * CRITICAL SECURITY INVARIANTS:
- * 1. NEVER store raw fingerprint or face data.
- * 2. NEVER transmit biometric data.
- * 3. Biometric templates are hardware-isolated in the Android Secure Element / TEE.
- * 4. The application receives ONLY the cryptographic authentication result.
- */
-class BiometricPromptManager(private val activity: AppCompatActivity) {
+sealed interface BiometricAvailability {
+    data object Available : BiometricAvailability
+    data class NoBiometricEnrolled(
+        val message: String = "Please register fingerprint or device biometric in phone settings before marking attendance."
+    ) : BiometricAvailability
+    data class NoHardware(
+        val message: String = "Biometric authentication is not supported on this device."
+    ) : BiometricAvailability
+    data class Unavailable(
+        val message: String = "Biometric hardware is currently unavailable on this device."
+    ) : BiometricAvailability
+}
 
-    sealed interface BiometricResult {
-        object HardwareUnavailable : BiometricResult
-        object FeatureUnavailable : BiometricResult
-        object NoneEnrolled : BiometricResult
-        object AuthenticationFailed : BiometricResult
-        data class AuthenticationError(val error: String) : BiometricResult
-        object AuthenticationSuccess : BiometricResult
-    }
+sealed interface BiometricResult {
+    data object HardwareUnavailable : BiometricResult
+    data object FeatureUnavailable : BiometricResult
+    data object AuthenticationNotSet : BiometricResult
+    data class AuthenticationCancelled(val message: String = "Verification cancelled.") : BiometricResult
+    data class AuthenticationError(val error: String, val isCancelled: Boolean = false) : BiometricResult
+    data object AuthenticationFailed : BiometricResult
+    data class AuthenticationSuccess(val method: String = "BIOMETRIC") : BiometricResult
+    data class CryptoAuthenticationSuccess(
+        val signature: Signature,
+        val method: String = "CRYPTO_BIOMETRIC"
+    ) : BiometricResult
+}
 
-    fun canAuthenticate(): BiometricResult? {
-        val manager = BiometricManager.from(activity)
-        val authenticators = BIOMETRIC_STRONG or DEVICE_CREDENTIAL
+class BiometricPromptManager(
+    private val activity: AppCompatActivity
+) {
+    private val resultChannel = Channel<BiometricResult>(Channel.BUFFERED)
+    val promptResults: Flow<BiometricResult> = resultChannel.receiveAsFlow()
 
+    fun canAuthenticate(context: Context = activity): BiometricAvailability {
+        val manager = BiometricManager.from(context)
+        val authenticators = BIOMETRIC_STRONG or BIOMETRIC_WEAK or DEVICE_CREDENTIAL
         return when (manager.canAuthenticate(authenticators)) {
-            BiometricManager.BIOMETRIC_SUCCESS -> null
-            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> BiometricResult.HardwareUnavailable
-            BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> BiometricResult.FeatureUnavailable
-            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> BiometricResult.NoneEnrolled
-            else -> BiometricResult.FeatureUnavailable
+            BiometricManager.BIOMETRIC_SUCCESS -> BiometricAvailability.Available
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> BiometricAvailability.NoBiometricEnrolled()
+            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE,
+            BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED -> BiometricAvailability.NoHardware()
+            else -> BiometricAvailability.Unavailable()
         }
     }
 
-    fun showBiometricPrompt(
-        title: String = "Classroom Biometric Attendance",
-        subtitle: String = "Verify your identity to mark attendance for Period 2",
-        description: String = "Touch the fingerprint scanner or verify Face ID",
-        onResult: (BiometricResult) -> Unit
+    /**
+     * Launches Android BiometricPrompt bound to a hardware-backed Keystore Signature CryptoObject.
+     * Unlocks the private key for signing the single-use attendance challenge.
+     */
+    fun showCryptoBiometricPrompt(
+        signature: Signature,
+        title: String = "Verify Attendance",
+        subtitle: String = "Cryptographic Biometric Verification",
+        description: String = "Authenticate with your fingerprint or biometric to cryptographically sign this attendance challenge.",
+        onResult: ((BiometricResult) -> Unit)? = null
     ) {
+        val emitResult: (BiometricResult) -> Unit = { res ->
+            resultChannel.trySend(res)
+            onResult?.invoke(res)
+        }
+
+        val manager = BiometricManager.from(activity)
+        val allAuthenticators = BIOMETRIC_STRONG or BIOMETRIC_WEAK or DEVICE_CREDENTIAL
+
+        when (manager.canAuthenticate(allAuthenticators)) {
+            BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> {
+                emitResult(BiometricResult.HardwareUnavailable)
+                return
+            }
+            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE,
+            BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED -> {
+                emitResult(BiometricResult.FeatureUnavailable)
+                return
+            }
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> {
+                emitResult(BiometricResult.AuthenticationNotSet)
+                return
+            }
+            else -> Unit
+        }
+
         val executor = ContextCompat.getMainExecutor(activity)
-
-        val promptInfo = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(title)
-            .setSubtitle(subtitle)
-            .setDescription(description)
-            .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
-            .build()
-
-        val prompt = BiometricPrompt(activity, executor, object : BiometricPrompt.AuthenticationCallback() {
+        val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                 super.onAuthenticationError(errorCode, errString)
-                onResult(BiometricResult.AuthenticationError(errString.toString()))
+                val isCancel = errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                    errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                    errorCode == BiometricPrompt.ERROR_CANCELED
+                if (isCancel) {
+                    emitResult(BiometricResult.AuthenticationCancelled("Verification cancelled."))
+                } else {
+                    emitResult(
+                        BiometricResult.AuthenticationError(
+                            error = errString.toString(),
+                            isCancelled = false
+                        )
+                    )
+                }
             }
 
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 super.onAuthenticationSucceeded(result)
-                // Zero biometric data exposed to app: Only the success token
-                onResult(BiometricResult.AuthenticationSuccess)
+                val unlockedSig = result.cryptoObject?.signature ?: signature
+                emitResult(BiometricResult.CryptoAuthenticationSuccess(unlockedSig, "CRYPTO_BIOMETRIC"))
             }
 
             override fun onAuthenticationFailed() {
                 super.onAuthenticationFailed()
-                onResult(BiometricResult.AuthenticationFailed)
+                emitResult(BiometricResult.AuthenticationFailed)
             }
-        })
+        }
+
+        val prompt = BiometricPrompt(activity, executor, callback)
+
+        // Prefer BIOMETRIC_STRONG with CryptoObject; fallback to standard prompt if device only has BIOMETRIC_WEAK/CREDENTIAL
+        val canStrong = manager.canAuthenticate(BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+        if (canStrong) {
+            try {
+                val strongPromptInfo = BiometricPrompt.PromptInfo.Builder()
+                    .setTitle(title)
+                    .setSubtitle(subtitle)
+                    .setDescription(description)
+                    .setAllowedAuthenticators(BIOMETRIC_STRONG)
+                    .setNegativeButtonText("Cancel")
+                    .build()
+                prompt.authenticate(strongPromptInfo, BiometricPrompt.CryptoObject(signature))
+                return
+            } catch (_: Exception) {
+                // Fall through to standard prompt if CryptoObject binding fails on specific OEM ROM
+            }
+        }
+
+        val fallbackPromptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setDescription(description)
+            .setAllowedAuthenticators(allAuthenticators)
+            .build()
+        prompt.authenticate(fallbackPromptInfo)
+    }
+
+    fun showBiometricPrompt(
+        title: String = "Verify Attendance",
+        subtitle: String = "Biometric Verification Required",
+        description: String = "Use your registered biometric to mark attendance.",
+        onResult: ((BiometricResult) -> Unit)? = null
+    ) {
+        val emitResult: (BiometricResult) -> Unit = { res ->
+            resultChannel.trySend(res)
+            onResult?.invoke(res)
+        }
+
+        val manager = BiometricManager.from(activity)
+        val authenticators = BIOMETRIC_STRONG or BIOMETRIC_WEAK or DEVICE_CREDENTIAL
+
+        when (manager.canAuthenticate(authenticators)) {
+            BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> {
+                emitResult(BiometricResult.HardwareUnavailable)
+                return
+            }
+            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE,
+            BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED -> {
+                emitResult(BiometricResult.FeatureUnavailable)
+                return
+            }
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> {
+                emitResult(BiometricResult.AuthenticationNotSet)
+                return
+            }
+            else -> Unit
+        }
+
+        val executor = ContextCompat.getMainExecutor(activity)
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setDescription(description)
+            .setAllowedAuthenticators(authenticators)
+            .build()
+
+        val prompt = BiometricPrompt(
+            activity,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    super.onAuthenticationError(errorCode, errString)
+                    val isCancel = errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                        errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                        errorCode == BiometricPrompt.ERROR_CANCELED
+                    if (isCancel) {
+                        emitResult(BiometricResult.AuthenticationCancelled("Verification cancelled."))
+                    } else {
+                        emitResult(
+                            BiometricResult.AuthenticationError(
+                                error = errString.toString(),
+                                isCancelled = false
+                            )
+                        )
+                    }
+                }
+
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    super.onAuthenticationSucceeded(result)
+                    emitResult(BiometricResult.AuthenticationSuccess("BIOMETRIC"))
+                }
+
+                override fun onAuthenticationFailed() {
+                    super.onAuthenticationFailed()
+                    emitResult(BiometricResult.AuthenticationFailed)
+                }
+            }
+        )
 
         prompt.authenticate(promptInfo)
     }

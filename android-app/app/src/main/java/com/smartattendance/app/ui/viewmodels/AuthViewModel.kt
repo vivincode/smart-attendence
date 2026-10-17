@@ -13,13 +13,20 @@ import kotlinx.coroutines.launch
 sealed interface AuthUiState {
     object Idle : AuthUiState
     object Loading : AuthUiState
-    data class Success(val studentId: String, val name: String, val biometricEnabled: Boolean) : AuthUiState
+    data class Success(
+        val studentId: String,
+        val name: String,
+        val deviceBindingStatus: String = "NOT_REGISTERED",
+        val deviceBindingId: String? = null,
+        val isCurrentDeviceBound: Boolean = false
+    ) : AuthUiState
     data class Error(val message: String) : AuthUiState
 }
 
 /**
- * Authentication ViewModel designed for standalone ESP32 Direct Access Point mode.
- * Operates autonomously without external auth servers, cloud, Firebase, or SAP.
+ * Student Authentication ViewModel.
+ * Authenticates strictly using Register Number + Password against the classroom server / ESP32 gateway.
+ * Biometric is NEVER used for login; biometric + hardware Keystore signing is used only for attendance verification.
  */
 class AuthViewModel(private val repository: AttendanceRepository) : ViewModel() {
 
@@ -28,67 +35,51 @@ class AuthViewModel(private val repository: AttendanceRepository) : ViewModel() 
 
     val cachedProfile = repository.cachedProfile
 
-    fun login(studentId: String, password: String) {
+    fun login(registerNumber: String, password: String, deviceInstallationId: String? = null) {
         viewModelScope.launch {
+            val trimmedId = registerNumber.trim().uppercase()
+            val trimmedPass = password.trim()
+
+            if (trimmedId.isEmpty() || trimmedPass.isEmpty()) {
+                _uiState.value = AuthUiState.Error("Please enter both your Register Number and Password.")
+                return@launch
+            }
+
             _uiState.value = AuthUiState.Loading
 
-            val trimmedId = studentId.trim().uppercase()
-
-            try {
-                // Attempt to fetch class roster from ESP32: GET /api/students
-                val studentsResult = repository.fetchStudents()
-                val roster = studentsResult.getOrNull()
-
-                val matchedStudent = roster?.find {
-                    it.rollNumber.equals(trimmedId, ignoreCase = true)
-                }
-
-                val resolvedName = matchedStudent?.name ?: if (trimmedId == "25EC001") "Aarav Sharma" else "Student $trimmedId"
-                val rollNum = trimmedId.filter { it.isDigit() }.toIntOrNull() ?: 1
+            val loginRes = repository.login(trimmedId, trimmedPass, deviceInstallationId)
+            if (loginRes.isSuccess) {
+                val body = loginRes.getOrNull()!!
+                val user = body.user
+                val resolvedId = user?.studentId ?: user?.registerNumber ?: user?.username ?: trimmedId
+                val resolvedName = user?.name ?: "Student $resolvedId"
+                val rollNum = user?.rollNumber ?: (resolvedId.takeLast(3).toIntOrNull()?.let { if (it >= 119) it - 118 else it } ?: 1)
+                val token = body.token ?: "local-classroom-jwt"
 
                 val profile = StudentProfileEntity(
-                    studentId = trimmedId,
+                    studentId = resolvedId,
                     name = resolvedName,
-                    email = "${trimmedId.lowercase()}@college.edu",
-                    className = "ECE-C",
+                    email = user?.email ?: "${resolvedId.lowercase()}@psgitech.ac.in",
+                    className = user?.className ?: "ECE-C",
                     rollNumber = rollNum,
                     biometricEnabled = true,
-                    token = "esp32-direct-token"
+                    token = token
                 )
 
-                RetrofitClient.setAuthToken(profile.token)
+                RetrofitClient.setAuthToken(token)
                 repository.saveProfile(profile)
 
                 _uiState.value = AuthUiState.Success(
                     studentId = profile.studentId,
                     name = profile.name,
-                    biometricEnabled = true
+                    deviceBindingStatus = user?.deviceBindingStatus ?: "NOT_REGISTERED",
+                    deviceBindingId = user?.deviceBindingId ?: user?.boundDeviceId,
+                    isCurrentDeviceBound = user?.isCurrentDeviceBound ?: false
                 )
-            } catch (e: Exception) {
-                // Offline fallback: Validate format for classroom ECE-C (25EC001 to 25EC058)
-                if (trimmedId.matches(Regex("25EC\\d{3}"))) {
-                    val rollNum = trimmedId.filter { it.isDigit() }.toIntOrNull() ?: 1
-                    val profile = StudentProfileEntity(
-                        studentId = trimmedId,
-                        name = if (trimmedId == "25EC001") "Aarav Sharma" else "Student $trimmedId",
-                        email = "${trimmedId.lowercase()}@college.edu",
-                        className = "ECE-C",
-                        rollNumber = rollNum,
-                        biometricEnabled = true,
-                        token = "esp32-direct-token"
-                    )
-
-                    RetrofitClient.setAuthToken(profile.token)
-                    repository.saveProfile(profile)
-
-                    _uiState.value = AuthUiState.Success(
-                        studentId = profile.studentId,
-                        name = profile.name,
-                        biometricEnabled = true
-                    )
-                } else {
-                    _uiState.value = AuthUiState.Error("Invalid Student ID format. Expected 25EC001 to 25EC058.")
-                }
+            } else {
+                val errMsg = loginRes.exceptionOrNull()?.message
+                    ?: "Authentication failed. Please check your Register Number, Password, and classroom Wi-Fi connection."
+                _uiState.value = AuthUiState.Error(errMsg)
             }
         }
     }

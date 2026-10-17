@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartattendance.app.ui.theme.EmeraldAccent
@@ -21,11 +22,13 @@ fun CurrentPeriodScreen(
     onNavigateToMarkAttendance: () -> Unit
 ) {
     val sessionData by attendanceViewModel.currentSession.collectAsState()
-    val activePeriod = sessionData?.periodNumber ?: 2
-    val subjectName = sessionData?.session?.subject_name ?: "Electronic Circuits"
-    val subjectCode = sessionData?.session?.subject_code ?: "EC302"
-    val teacherName = sessionData?.session?.teacher_name ?: "Prof. S. Meenakshi"
-    val roomName = "EC-101 (Electronics Block)"
+    val activePeriod = sessionData?.periodNumber ?: 0
+    val subjectName = sessionData?.session?.subject_name ?: "No Active Subject"
+    val subjectCode = sessionData?.session?.subject_code ?: "--"
+    val teacherName = if (activePeriod > 0) (sessionData?.session?.teacher_name ?: "--") else "--"
+    val roomName = sessionData?.session?.room?.takeIf { it.isNotBlank() } ?: "E4-403 (ECE-C)"
+    val isSessionActive = sessionData?.status == "ACTIVE"
+    val statusBadgeColor = if (isSessionActive) EmeraldAccent else MaterialTheme.colorScheme.outline
 
     Scaffold(
         topBar = {
@@ -62,38 +65,42 @@ fun CurrentPeriodScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Period $activePeriod (10:00 - 10:50 AM)",
+                            text = if (activePeriod > 0) "Period $activePeriod" else "No Active Period",
                             fontSize = 14.sp,
                             color = SkyPrimary,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                            fontWeight = FontWeight.Bold
                         )
                         Surface(
-                            color = EmeraldAccent.copy(alpha = 0.15f),
+                            color = statusBadgeColor.copy(alpha = 0.15f),
                             shape = MaterialTheme.shapes.small
                         ) {
                             Text(
-                                text = sessionData?.status ?: "ACTIVE",
-                                color = EmeraldAccent,
+                                text = sessionData?.status ?: "NOT_STARTED",
+                                color = statusBadgeColor,
                                 fontSize = 11.sp,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                     }
 
                     Text(
-                        text = "$subjectName ($subjectCode)",
+                        text = if (activePeriod > 0 && subjectCode != "-" && subjectCode != "--") {
+                            "$subjectName ($subjectCode)"
+                        } else {
+                            "No Active Class Session"
+                        },
                         fontSize = 20.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                        fontWeight = FontWeight.Bold
                     )
 
-                    Divider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
                         Column {
                             Text("Faculty In-Charge", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
-                            Text(teacherName, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                            Text(teacherName, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     }
 
@@ -101,7 +108,7 @@ fun CurrentPeriodScreen(
                         Icon(Icons.Default.Room, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
                         Column {
                             Text("Classroom / Location", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
-                            Text(roomName, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                            Text(roomName, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     }
 
@@ -109,7 +116,7 @@ fun CurrentPeriodScreen(
                         Icon(Icons.Default.Wifi, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
                         Column {
                             Text("Classroom Network", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline)
-                            Text("ESP32 Gateway (192.168.4.1)", fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                            Text("ESP32 Gateway (192.168.4.1)", fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -126,7 +133,7 @@ fun CurrentPeriodScreen(
             ) {
                 Icon(Icons.Default.Fingerprint, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("MARK ATTENDANCE NOW", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("MARK ATTENDANCE NOW", fontWeight = FontWeight.Bold)
             }
         }
     }

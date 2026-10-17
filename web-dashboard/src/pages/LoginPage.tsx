@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 import { NetworkStatusBadge } from '../components/NetworkStatusBadge';
-import { Lock, User, KeyRound, Fingerprint, ArrowRight, Shield, BookOpen, GraduationCap, UserCheck } from 'lucide-react';
+import { Lock, User, ArrowRight, GraduationCap } from 'lucide-react';
+import { GlassSurface } from '../components/GlassSurface';
 
 export const LoginPage: React.FC = () => {
   const [username, setUsername] = useState('TEACHER001');
@@ -20,7 +21,6 @@ export const LoginPage: React.FC = () => {
 
     try {
       await login({ username, password });
-      // Redirect based on role
       const savedUser = JSON.parse(localStorage.getItem('smart_attendance_user') || '{}');
       if (savedUser.role === 'ADMIN') navigate('/admin');
       else if (savedUser.role === 'TUTOR') navigate('/tutor');
@@ -40,159 +40,122 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-100 via-sky-50/40 to-slate-200 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="flex justify-center mb-2">
-          <div className="h-14 w-14 rounded-2xl bg-sky-600 flex items-center justify-center text-white shadow-lg shadow-sky-600/30">
-            <GraduationCap className="w-8 h-8" />
-          </div>
+    <div className="min-h-screen flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
+      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
+        <div className="inline-flex items-center justify-center h-16 w-16 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-700 text-white shadow-lg shadow-sky-500/20 border border-sky-400/30 mb-4">
+          <GraduationCap className="w-9 h-9" />
         </div>
-        <h2 className="text-center text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+        <h1 className="text-3xl font-extrabold text-white tracking-tight">
           Smart Attendance System
-        </h2>
-        <p className="mt-1 text-center text-sm text-slate-600">
-          Standalone Classroom Gateway • ECE-C Local Network
+        </h1>
+        <p className="mt-1 text-sm text-slate-400">
+          Autonomous Classroom Gateway • Class ECE-C
         </p>
         <div className="mt-3 flex justify-center">
           <NetworkStatusBadge />
         </div>
       </div>
 
-      <div className="mt-6 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white py-8 px-4 shadow-xl shadow-slate-200/50 sm:rounded-2xl sm:px-10 border border-slate-200">
-          <form className="space-y-4" onSubmit={handleLogin}>
+      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
+        <GlassSurface variant="panel" blur="lg" className="p-8 sm:px-10 border border-white/10 shadow-2xl">
+          <form className="space-y-5" onSubmit={handleLogin}>
             {error && (
-              <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700 font-medium">
+              <div className="rounded-xl bg-rose-500/15 border border-rose-500/30 p-3 text-sm text-rose-300 font-medium">
                 {error}
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
-                ID / Username
+              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                Register Number / Username
               </label>
-              <div className="mt-1 relative rounded-md shadow-sm">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                  <User className="h-4 w-4" />
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                  <User className="w-4 h-4" />
                 </div>
                 <input
                   type="text"
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="block w-full pl-10 pr-3 py-2 border border-slate-300 rounded-lg text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500"
-                  placeholder="e.g. 25EC001, TEACHER001"
+                  placeholder="e.g. 715526106119 or TEACHER001"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl glass-input text-sm text-white placeholder-slate-500 font-medium"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
+              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
                 Password
               </label>
-              <div className="mt-1 relative rounded-md shadow-sm">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                  <Lock className="h-4 w-4" />
+              <div className="relative">
+                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                  <Lock className="w-4 h-4" />
                 </div>
                 <input
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="block w-full pl-10 pr-3 py-2 border border-slate-300 rounded-lg text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500"
                   placeholder="••••••••"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl glass-input text-sm text-white placeholder-slate-500 font-medium"
                 />
               </div>
             </div>
 
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full flex justify-center items-center gap-2 py-2.5 px-4 border border-transparent rounded-lg shadow-sm text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-sky-500 transition disabled:opacity-50"
-              >
-                {loading ? 'Authenticating...' : 'Sign In to Classroom Gateway'}
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 focus:ring-2 focus:ring-sky-400/50 shadow-lg shadow-sky-600/30 border border-sky-400/30 transition-all disabled:opacity-50"
+            >
+              {loading ? (
+                <span>Authenticating with Gateway...</span>
+              ) : (
+                <>
+                  <span>Sign In</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
           </form>
 
-          {/* Quick Demo Accounts Selection */}
-          <div className="mt-6 pt-6 border-t border-slate-200">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
-                <KeyRound className="w-3.5 h-3.5" /> Quick Demo Accounts
-              </span>
-              <span className="text-[11px] text-slate-400">Password: Demo@123</span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
+          {/* Quick Demo Credentials */}
+          <div className="mt-6 pt-6 border-t border-white/10">
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2.5 text-center">
+              Quick Role Switch (Demo Accounts)
+            </p>
+            <div className="grid grid-cols-2 gap-2 text-xs">
               <button
                 type="button"
                 onClick={() => quickFill('TEACHER001', 'Demo@123')}
-                className={`flex items-center gap-2 p-2 rounded-lg border text-left text-xs transition ${
-                  username === 'TEACHER001'
-                    ? 'border-sky-500 bg-sky-50 font-semibold text-sky-900'
-                    : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                }`}
+                className="py-1.5 px-2.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-center transition font-medium"
               >
-                <UserCheck className="w-4 h-4 text-sky-600 flex-shrink-0" />
-                <div>
-                  <div className="font-medium">Teacher</div>
-                  <div className="text-[10px] text-slate-500 font-mono">TEACHER001</div>
-                </div>
+                Teacher (P2 Class)
               </button>
-
               <button
                 type="button"
                 onClick={() => quickFill('TUTOR001', 'Demo@123')}
-                className={`flex items-center gap-2 p-2 rounded-lg border text-left text-xs transition ${
-                  username === 'TUTOR001'
-                    ? 'border-indigo-500 bg-indigo-50 font-semibold text-indigo-900'
-                    : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                }`}
+                className="py-1.5 px-2.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-center transition font-medium"
               >
-                <BookOpen className="w-4 h-4 text-indigo-600 flex-shrink-0" />
-                <div>
-                  <div className="font-medium">Tutor</div>
-                  <div className="text-[10px] text-slate-500 font-mono">TUTOR001</div>
-                </div>
+                Class Tutor
               </button>
-
-              <button
-                type="button"
-                onClick={() => quickFill('25EC001', 'Demo@123')}
-                className={`flex items-center gap-2 p-2 rounded-lg border text-left text-xs transition ${
-                  username === '25EC001'
-                    ? 'border-emerald-500 bg-emerald-50 font-semibold text-emerald-900'
-                    : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                }`}
-              >
-                <Fingerprint className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                <div>
-                  <div className="font-medium">Student</div>
-                  <div className="text-[10px] text-slate-500 font-mono">25EC001</div>
-                </div>
-              </button>
-
               <button
                 type="button"
                 onClick={() => quickFill('ADMIN001', 'Demo@123')}
-                className={`flex items-center gap-2 p-2 rounded-lg border text-left text-xs transition ${
-                  username === 'ADMIN001'
-                    ? 'border-purple-500 bg-purple-50 font-semibold text-purple-900'
-                    : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                }`}
+                className="py-1.5 px-2.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 text-center transition font-medium"
               >
-                <Shield className="w-4 h-4 text-purple-600 flex-shrink-0" />
-                <div>
-                  <div className="font-medium">Admin</div>
-                  <div className="text-[10px] text-slate-500 font-mono">ADMIN001</div>
-                </div>
+                Administrator
+              </button>
+              <button
+                type="button"
+                onClick={() => quickFill('715526106119', 'Demo@123')}
+                className="py-1.5 px-2.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-center transition font-medium"
+              >
+                Student (Roll 1)
               </button>
             </div>
           </div>
-        </div>
+        </GlassSurface>
       </div>
     </div>
   );
