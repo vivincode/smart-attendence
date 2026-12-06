@@ -68,11 +68,13 @@ Students can also view their attendance percentage, check the current period, an
 
 ---
 
-## Android App Screens
+## Android App Screenshots
 
 Students use the Android app to check their timetable, view their attendance score, and mark attendance with their fingerprint.
 
-![Android App Screens](docs/images/android-app-screens.svg)
+| Sign-In | Student Home | Weekly Timetable |
+| :---: | :---: | :---: |
+| <img src="docs/images/app-login.png" width="240" alt="Android Login Screen" /> | <img src="docs/images/app-home.png" width="240" alt="Android Student Home" /> | <img src="docs/images/app-timetable.png" width="240" alt="Android Weekly Timetable" /> |
 
 ---
 
