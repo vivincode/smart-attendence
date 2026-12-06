@@ -42,19 +42,19 @@ Taking roll call by hand wastes class time, and paper sheets or shared codes are
 
 ---
 
-## Web Dashboard Screenshots
+## Web Portal Screenshots
 
-The web dashboard gives **Teachers**, **Class Tutors**, **Admins**, and **Students** everything they need in one place.
+The classroom web portal runs directly on the local network and gives **Admins**, **Teachers**, and **Tutors** everything they need in one place.
 
-| Sign-In Screen | Teacher Dashboard |
+| Admin Sign-In | Live Session & Roster |
 | :---: | :---: |
-| <img src="docs/images/web-login.png" width="420" alt="Web Login Screen" /> | <img src="docs/images/web-teacher-dashboard.png" width="420" alt="Teacher Dashboard" /> |
-| One-click demo buttons for all four roles | Start class check-ins and watch the 59-student list live |
+| <img src="docs/images/web-login.png" width="420" alt="ESP32 Admin Login Screen" /> | <img src="docs/images/web-admin-live.png" width="420" alt="Live Session and Roster" /> |
+| Quick sign-in for Admin and Faculty | Open check-in windows and watch students check in live |
 
-| Admin Control Center | Student Web Portal |
+| Reports & Attendance Heatmap | Projector & Hardware Health |
 | :---: | :---: |
-| <img src="docs/images/web-admin-dashboard.png" width="420" alt="Admin Control Center" /> | <img src="docs/images/web-student-portal.png" width="420" alt="Student Web Portal" /> |
-| Monitor the classroom box, manage students, and export CSVs | Check attendance percentage, current period, and history |
+| <img src="docs/images/web-reports-heatmap.png" width="420" alt="Reports and Attendance Heatmap" /> | <img src="docs/images/web-projector-health.png" width="420" alt="Projector Mode and ESP32 Health" /> |
+| Period-by-period heatmap, 75% shortage check, and CSV export | Live projector counter and ESP32 memory/Wi-Fi health |
 
 ---
 
