@@ -1,34 +1,30 @@
 /*
  * ================================================================
  * SMART ATTENDANCE SYSTEM
- * DIRECT ESP32 ACCESS POINT FIRMWARE
+ * ROUTER-CLIENT (STATION) FIRMWARE
  * ================================================================
  *
  * Hardware : ESP32-WROOM-32
  *
  * Architecture:
- *   Phone
- *      |
- *      | Wi-Fi
- *      v
- *   ESP32
+ *   Student phones + ESP32
+ *          |
+ *     Local Wi-Fi router
  *      |
  *      +-- REST API
  *      +-- Attendance storage (NVS)
  *      +-- Timetable
  *      +-- Session control
  *
- * NO ROUTER
+ * ROUTER REQUIRED (LOCAL NETWORK ONLY)
  * NO INTERNET
  * NO CLOUD
  * NO FIREBASE
  * NO SAP
  * NO EXTERNAL BACKEND
  *
- * Wi-Fi:
- *   SSID     : SMART-ATTENDANCE
- *   Password : Smart@123
- *   IP       : 192.168.4.1
+ * Wi-Fi: ESP32 joins the existing router; use the IP printed in Serial Monitor.
+ * Internet is NOT required. Set router credentials in NETWORK CONFIGURATION.
  *
  * ================================================================
  */
@@ -75,12 +71,20 @@ String lastOledSubjectCode = "";
 // NETWORK CONFIGURATION
 // ================================================================
 
-const char* AP_SSID = "ATTENDANCE-GATEWAY";
-const char* AP_PASSWORD = "attendance";
+// Enter the SSID/password of your local router (internet is not required).
+const char* WIFI_SSID = "HOME";
+const char* WIFI_PASSWORD = "7339020800";
 
-IPAddress AP_IP(192, 168, 4, 1);
-IPAddress AP_GATEWAY(192, 168, 4, 1);
-IPAddress AP_SUBNET(255, 255, 255, 0);
+// AP-mode credentials (used when Admin selects ESP32 Access Point mode).
+const char* AP_SSID = "Attendance-esp32-Ap";
+const char* AP_PASSWORD = "attendance"; // At least 8 characters
+
+// Network mode is saved in Preferences and survives reboot.
+// true = connect to existing router; false = ESP32 creates its own AP.
+bool useRouterMode = true;
+const IPAddress AP_IP(192, 168, 4, 1);
+const IPAddress AP_GATEWAY(192, 168, 4, 1);
+const IPAddress AP_SUBNET(255, 255, 255, 0);
 
 // ================================================================
 // DEVICE INFORMATION
@@ -460,7 +464,7 @@ void setup() {
   Serial.println();
   Serial.println("==============================================");
   Serial.println(" SMART ATTENDANCE ESP32");
-  Serial.println(" DIRECT ACCESS POINT MODE");
+  Serial.println(" ROUTER CLIENT MODE (LOCAL / OFFLINE)");
   Serial.println("==============================================");
 
   lastClockMillis = millis();
@@ -507,16 +511,16 @@ void setup() {
   Serial.println(" ESP32 READY");
   Serial.println("==============================================");
 
-  Serial.print("SSID       : ");
-  Serial.println(AP_SSID);
-
-  Serial.print("PASSWORD   : ");
-  Serial.println(AP_PASSWORD);
-
-  Serial.print("IP ADDRESS : ");
-  Serial.println(WiFi.softAPIP());
-
-  Serial.println("ADMIN WEB  : http://192.168.4.1  (or http://192.168.4.1/admin)");
+  Serial.print("NETWORK MODE: ");
+  Serial.println(useRouterMode ? "ROUTER CLIENT" : "ESP32 ACCESS POINT");
+  Serial.print("WIFI SSID   : ");
+  Serial.println(useRouterMode ? WIFI_SSID : AP_SSID);
+  IPAddress activeIP = useRouterMode ? WiFi.localIP() : WiFi.softAPIP();
+  Serial.print("IP ADDRESS  : http://");
+  Serial.println(activeIP);
+  Serial.print("ADMIN WEB   : http://");
+  Serial.print(activeIP);
+  Serial.println("/admin");
   Serial.println("ADMIN USER : ADMIN001 / Demo@123");
 
   Serial.print("DATE       : ");
@@ -542,14 +546,14 @@ void loop() {
 
   updateClock();
 
-  // Detect when a mobile device connects to the ESP32 Wi-Fi AP
-  int currentStations = WiFi.softAPgetStationNum();
-  if (currentStations != lastConnectedStations) {
-    if (currentStations > lastConnectedStations) {
-      isClockSyncedFromClient = false; // Re-arm immediate clock sync from the newly connected mobile phone
-      Serial.printf("[WIFI] Mobile device connected to ESP32 AP (active stations: %d) -> Auto Time Sync armed\n", currentStations);
+  // Reconnect only when router mode is selected. AP mode is intentionally standalone.
+  if (useRouterMode && WiFi.status() != WL_CONNECTED) {
+    static unsigned long lastWiFiWarningMs = 0;
+    if (millis() - lastWiFiWarningMs > 10000UL) {
+      lastWiFiWarningMs = millis();
+      Serial.println("[WIFI] Router connection lost; attempting reconnect...");
+      WiFi.reconnect();
     }
-    lastConnectedStations = currentStations;
   }
 
   // Check 20-second warning for active attendance session (Event C)
@@ -633,48 +637,55 @@ void loop() {
 // ================================================================
 
 void setupWiFi() {
+  WiFi.persistent(false);
+  WiFi.setSleep(false);
 
-  Serial.println("Starting ESP32 Access Point...");
-
-  WiFi.mode(WIFI_AP);
-
-  WiFi.softAPConfig(
-    AP_IP,
-    AP_GATEWAY,
-    AP_SUBNET
-  );
-
-  bool result = WiFi.softAP(
-    AP_SSID,
-    AP_PASSWORD
-  );
-
-  if (result) {
-    Serial.println("Access Point started.");
-  } else {
-    Serial.println("ERROR: Access Point failed.");
+  if (!useRouterMode) {
+    Serial.println("Starting ESP32 Access Point (no router/internet required)...");
+    WiFi.mode(WIFI_AP);
+    WiFi.softAPConfig(AP_IP, AP_GATEWAY, AP_SUBNET);
+    bool apStarted = WiFi.softAP(AP_SSID, AP_PASSWORD);
+    if (apStarted) {
+      Serial.print("ESP32 AP SSID: "); Serial.println(AP_SSID);
+      Serial.print("AP password: "); Serial.println(AP_PASSWORD);
+      Serial.print("Admin/student URL: http://"); Serial.println(WiFi.softAPIP());
+      showOledStatusScreen("Wi-Fi AP Ready", AP_SSID);
+    } else {
+      Serial.println("ERROR: Failed to start ESP32 AP.");
+      showOledStatusScreen("Wi-Fi Error", "AP failed");
+    }
+    return;
   }
 
-  delay(500);
+  Serial.println("Joining local router (internet not required)...");
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  showOledStatusScreen("Wi-Fi", "Connecting router");
 
-  // Minimal hostname support for the existing Admin Dashboard.
-  // The IP address and all existing routes remain unchanged.
-  if (result) {
+  unsigned long startedAt = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - startedAt < 20000UL) {
+    delay(500);
+    Serial.print(".");
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println("\nConnected to local router.");
+    Serial.print("ESP32 IP: http://"); Serial.println(WiFi.localIP());
     if (MDNS.begin("attendance")) {
       MDNS.addService("http", "tcp", 80);
-      Serial.println("mDNS hostname started: http://attendance.local");
+      Serial.println("Optional hostname: http://attendance.local");
     } else {
-      Serial.println("mDNS hostname initialization failed; use http://192.168.4.1");
+      Serial.println("mDNS unavailable; use the IP printed above.");
     }
+  } else {
+    Serial.println("\nRouter connection not established yet. Will retry automatically.");
   }
-
-  Serial.print("ESP32 IP: ");
-  Serial.println(WiFi.softAPIP());
 }
 
 // ================================================================
 // EMBEDDED FULL ADMIN DASHBOARD HTML (PROGMEM)
-// Hosted directly at http://192.168.4.1 and http://192.168.4.1/admin
+// Hosted directly at the ESP32 router IP and the ESP32 router IP/admin
 // ================================================================
 
 const char ADMIN_PORTAL_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
@@ -825,13 +836,13 @@ const char ADMIN_PORTAL_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 </head>
 <body>
 
-  <!-- ADMIN LOGIN SCREEN (Accessible directly on http://192.168.4.1) -->
+  <!-- ADMIN LOGIN SCREEN (Accessible directly on the ESP32 router IP) -->
   <div id="loginScreen">
     <div class="login-box">
       <div style="text-align:center; margin-bottom:18px;">
         <div class="mono-tag" style="margin-bottom:14px;">ESP32</div>
         <h2 class="login-title">SMART <span class="outline">ATTENDANCE</span><br>ADMIN PORTAL</h2>
-        <p style="font-size:0.82rem; color:var(--muted); margin-top:4px;">Direct ESP32 Classroom Gateway • 192.168.4.1</p>
+        <p style="font-size:0.82rem; color:var(--muted); margin-top:4px;">ESP32 Classroom Gateway • Local router network</p>
       </div>
       <div id="loginError" style="display:none; background:#FEE4E2; border:2px solid #B42318; color:#912018; font-weight:600; padding:8px 12px; border-radius:2px; font-size:0.82rem; margin-bottom:12px;"></div>
       <form onsubmit="handleAdminLogin(event)">
@@ -856,13 +867,13 @@ const char ADMIN_PORTAL_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
   <div class="container" id="appContainer" style="display:none;">
     <header>
       <div class="hdr-left">
-        <span class="mono-tag">ESP32 &middot; ECE-C &middot; Direct AP</span>
+        <span class="mono-tag">ESP32 &middot; ECE-C &middot; Router Wi-Fi</span>
         <h2 class="hdr-title">SMART <span class="outline">ATTENDANCE</span></h2>
         <div class="hdr-meta">
           <span>Admin Control Center</span>
           <span>Classroom: <b>ECE-C</b></span>
           <span>Role: <b id="activeAdminLabel" style="color:var(--accent-text);">ADMIN001</b></span>
-          <span class="badge-ip"><span class="dot"></span>192.168.4.1 (Direct AP)</span>
+          <span class="badge-ip"><span class="dot"></span>Router-assigned IP (Wi-Fi client)</span>
         </div>
       </div>
       <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -1228,6 +1239,20 @@ const char ADMIN_PORTAL_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
         </div>
       </div>
 
+      <div class="card" style="margin-bottom:18px;">
+        <div class="section-head"><h2>Network Mode</h2><span class="badge">ADMIN SETTINGS</span></div>
+        <p style="color:var(--muted); margin:8px 0 16px;">Choose how students connect. Both modes work without internet. Changing mode restarts the ESP32; reconnect your phone to the selected network afterward.</p>
+        <label for="networkModeSelect" style="display:block;font-weight:700;margin-bottom:6px;">Connection method</label>
+        <select id="networkModeSelect" style="width:100%;max-width:420px;padding:12px;border:1px solid var(--line-soft);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;">
+          <option value="router">Connect through existing router</option>
+          <option value="ap">ESP32 broadcasts its own Wi-Fi (AP)</option>
+        </select>
+        <div id="networkModeHelp" style="color:var(--muted);margin:10px 0;">Router mode: ESP32 and student phones connect to the same local router.</div>
+        <button class="btn btn-primary" style="margin-top:8px;" onclick="saveNetworkMode()">Save mode &amp; restart ESP32</button>
+        <div id="networkModeStatus" role="status" style="margin-top:12px;font-weight:600;"></div>
+        <div style="margin-top:12px;font-size:0.9rem;color:var(--muted);">AP mode Wi-Fi: <b>ECE-C-ATTENDANCE</b> · Password: <b>Attend123</b> · ESP32 address: <b>192.168.4.1</b></div>
+      </div>
+
       <div class="card proj-card" style="text-align:center; padding:48px 20px;">
         <div style="font-size:0.75rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:0.12em;">Classroom Projector Display Mode</div>
         <div id="projSubject" style="font-size:2rem; font-weight:650; margin:12px 0; letter-spacing:-0.01em;">Period 2 — Electronic Circuits</div>
@@ -1304,6 +1329,46 @@ const char ADMIN_PORTAL_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
       document.querySelectorAll('.pill').forEach(p => p.classList.remove('active'));
       if (el) el.classList.add('active');
     }
+
+    async function loadNetworkMode() {
+      try {
+        const res = await fetch('/api/network-mode');
+        const data = await res.json();
+        if (data.success) {
+          document.getElementById('networkModeSelect').value = data.mode === 'AP' ? 'ap' : 'router';
+          updateNetworkModeHelp();
+        }
+      } catch (err) { /* Network status will be available after the portal loads. */ }
+    }
+
+    function updateNetworkModeHelp() {
+      const mode = document.getElementById('networkModeSelect').value;
+      document.getElementById('networkModeHelp').textContent = mode === 'ap'
+        ? 'AP mode: phones connect directly to the ESP32 Wi-Fi network. No separate router is needed.'
+        : 'Router mode: ESP32 and student phones connect to the same local router. Internet is not required.';
+    }
+
+    async function saveNetworkMode() {
+      const mode = document.getElementById('networkModeSelect').value;
+      const status = document.getElementById('networkModeStatus');
+      if (!confirm('Save this network mode and restart the ESP32? You may need to reconnect to a different Wi-Fi network.')) return;
+      status.textContent = 'Saving settings…';
+      try {
+        const res = await fetch('/api/network-mode', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode })
+        });
+        const data = await res.json();
+        status.textContent = data.message || (data.success ? 'Restarting…' : 'Could not save mode.');
+      } catch (err) {
+        status.textContent = 'Connection closed during restart. Reconnect to the selected network and reopen the portal.';
+      }
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      const modeSelect = document.getElementById('networkModeSelect');
+      if (modeSelect) modeSelect.addEventListener('change', updateNetworkModeHelp);
+      loadNetworkMode();
+    });
 
     async function fetchCurrentPeriod() {
       try {
@@ -1910,6 +1975,33 @@ const char ADMIN_PORTAL_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 
 void setupServer() {
 
+  // Network mode configuration. The selected mode is persisted and applied on reboot.
+  server.on("/api/network-mode", HTTP_GET, []() {
+    String mode = useRouterMode ? "ROUTER" : "AP";
+    String ssid = useRouterMode ? String(WIFI_SSID) : String(AP_SSID);
+    String ip = useRouterMode ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
+    String json = "{\"success\":true,\"mode\":\"" + mode + "\",\"ssid\":\"" + jsonEscape(ssid) + "\",\"ip\":\"" + ip + "\"}";
+    sendJSON(200, json);
+  });
+
+  server.on("/api/network-mode", HTTP_POST, []() {
+    String body = server.arg("plain");
+    String mode = getJsonString(body, "mode");
+    mode.trim(); mode.toLowerCase();
+    if (mode != "router" && mode != "ap") {
+      sendJSON(400, "{\"success\":false,\"message\":\"mode must be router or ap\"}");
+      return;
+    }
+    bool requestedRouterMode = (mode == "router");
+    preferences.putBool("routerMode", requestedRouterMode);
+    useRouterMode = requestedRouterMode;
+    addAuditLog("NETWORK_MODE", "WIFI", "CHANGED", requestedRouterMode ? "ROUTER" : "AP", "Admin changed Wi-Fi mode");
+    sendJSON(200, String("{\"success\":true,\"message\":\"Saved. ESP32 is restarting; reconnect to the selected network.\",\"mode\":\"") + (requestedRouterMode ? "ROUTER" : "AP") + "\"}");
+    delay(900);
+    ESP.restart();
+  });
+
+
   static const char* COLLECTED_HEADERS[] = {
     "Authorization",
     "X-Device-Date",
@@ -1978,15 +2070,15 @@ void setupServer() {
       json += "\"device\":\"ESP32\",";
       json += "\"device_id\":\"" + String(DEVICE_ID) + "\",";
       json += "\"class\":\"" + String(CLASSROOM_NAME) + "\",";
-      json += "\"network\":\"DIRECT_ACCESS_POINT\",";
-      json += "\"ssid\":\"" + String(AP_SSID) + "\",";
-      json += "\"ip\":\"192.168.4.1\",";
+      json += "\"network\":\"" + String(useRouterMode ? "LOCAL_ROUTER" : "ESP32_AP") + "\",";
+      json += "\"ssid\":\"" + String(useRouterMode ? WIFI_SSID : AP_SSID) + "\",";
+      json += "\"ip\":\"" + String(useRouterMode ? WiFi.localIP().toString() : WiFi.softAPIP().toString()) + "\",";
       json += "\"date\":\"" + currentDate + "\",";
       json += "\"time\":\"" + getTimeString() + "\",";
       json += "\"firmware\":\"" + String(FIRMWARE_VERSION) + "\",";
       json += "\"uptime_sec\":" + String(millis() / 1000UL) + ",";
       json += "\"free_heap\":" + String(ESP.getFreeHeap()) + ",";
-      json += "\"connected_stations\":" + String(WiFi.softAPgetStationNum()) + ",";
+      json += "\"connected_stations\":" + String(useRouterMode ? (WiFi.status() == WL_CONNECTED ? 1 : 0) : WiFi.softAPgetStationNum()) + ",";
       json += "\"records_stored\":" + String(attendanceCount);
 
       json += "}";
@@ -2011,11 +2103,11 @@ void setupServer() {
       json += "\"device_id\":\"" + String(DEVICE_ID) + "\",";
       json += "\"device_name\":\"ESP32 Classroom Gateway\",";
       json += "\"classroom\":\"" + String(CLASSROOM_NAME) + "\",";
-      json += "\"mode\":\"DIRECT_ACCESS_POINT\",";
-      json += "\"ssid\":\"" + String(AP_SSID) + "\",";
-      json += "\"ip_address\":\"192.168.4.1\",";
+      json += "\"mode\":\"" + String(useRouterMode ? "ROUTER_CLIENT" : "ACCESS_POINT") + "\",";
+      json += "\"ssid\":\"" + String(useRouterMode ? WIFI_SSID : AP_SSID) + "\",";
+      json += "\"ip_address\":\"" + String(useRouterMode ? WiFi.localIP().toString() : WiFi.softAPIP().toString()) + "\",";
       json += "\"firmware_version\":\"" + String(FIRMWARE_VERSION) + "\",";
-      json += "\"connected_stations\":" + String(WiFi.softAPgetStationNum());
+      json += "\"connected_stations\":" + String(useRouterMode ? (WiFi.status() == WL_CONNECTED ? 1 : 0) : WiFi.softAPgetStationNum());
 
       json += "}";
 
@@ -2776,8 +2868,8 @@ void setupServer() {
       json += "\"total\":" + String(studentCount) + ",";
       json += "\"absent\":" + String(studentCount - present) + ",";
       json += "\"attendance_pct\":" + String((present * 100) / max(1, studentCount)) + ",";
-      json += "\"network\":\"DIRECT_ACCESS_POINT\",";
-      json += "\"ip\":\"192.168.4.1\",";
+      json += "\"network\":\"" + String(useRouterMode ? "LOCAL_ROUTER" : "ESP32_AP") + "\",";
+      json += "\"ip\":\"" + String(useRouterMode ? WiFi.localIP().toString() : WiFi.softAPIP().toString()) + "\",";
       json += "\"timetable_version\":" + String(timetableVersion);
 
       json += "}";
@@ -4242,6 +4334,9 @@ void loadSettings() {
     "smartatt",
     false
   );
+
+  useRouterMode = preferences.getBool("routerMode", true);
+  Serial.printf("[WIFI] Saved network mode: %s\n", useRouterMode ? "ROUTER" : "ESP32 AP");
 
   // Migrate NVS when upgrading to PSG iTech I Sem ECE-C student list & timetable schema
   int savedRosterVer = preferences.getInt("rosterVer", 0);

@@ -13,7 +13,8 @@ class SmartAttendanceApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        RetrofitClient.init(this)
         database = AppDatabase.getDatabase(this)
-        repository = AttendanceRepository(RetrofitClient.apiService, database.attendanceDao())
+        repository = AttendanceRepository(database.attendanceDao())
     }
 }

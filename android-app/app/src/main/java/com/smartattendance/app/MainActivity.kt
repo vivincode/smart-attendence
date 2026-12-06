@@ -89,7 +89,11 @@ fun AppNavHost(
 
     NavHost(
         navController = navController,
-        startDestination = Screen.Splash.route
+        startDestination = Screen.Splash.route,
+        enterTransition = { androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(220)) },
+        exitTransition = { androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(180)) },
+        popEnterTransition = { androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(220)) },
+        popExitTransition = { androidx.compose.animation.fadeOut(animationSpec = androidx.compose.animation.core.tween(180)) }
     ) {
         composable(Screen.Splash.route) {
             SplashScreen(
@@ -149,7 +153,6 @@ fun AppNavHost(
 
         composable(Screen.AttendanceSuccess.route) {
             val result = attendanceViewModel.latestSuccessResult
-            val showDisconnectPrompt by attendanceViewModel.showWifiDisconnectDialog.collectAsState()
             val sessionWindow = if (result?.firstSession == "VERIFIED" && result.secondSession == "VERIFIED") {
                 "BOTH SESSIONS"
             } else if (result?.firstSession == "VERIFIED") {
@@ -166,8 +169,6 @@ fun AppNavHost(
                 time = result?.timestamp ?: "--:--:--",
                 sessionWindow = sessionWindow,
                 authMethod = result?.authenticationMethod ?: "CRYPTO_BIOMETRIC",
-                showDisconnectPrompt = showDisconnectPrompt,
-                onDismissDisconnectPrompt = { attendanceViewModel.dismissWifiDisconnectDialog() },
                 onNavigateHome = {
                     navController.navigate(Screen.Home.route) {
                         popUpTo(Screen.Home.route) { inclusive = true }

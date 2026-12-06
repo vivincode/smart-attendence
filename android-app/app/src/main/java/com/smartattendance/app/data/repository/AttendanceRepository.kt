@@ -22,9 +22,13 @@ import java.util.Locale
  * - Zero biometric templates or private keys ever leave the device
  */
 class AttendanceRepository(
-    private val api: ApiService,
-    private val dao: AttendanceDao
+    private val dao: AttendanceDao,
+    private val apiOverride: ApiService? = null
 ) {
+    constructor(api: ApiService, dao: AttendanceDao) : this(dao, api)
+
+    private val api: ApiService
+        get() = apiOverride ?: RetrofitClient.apiService
     // Room Cache Flows
     val cachedAttendance: Flow<List<AttendanceEntity>> = dao.getAllAttendanceFlow()
     val cachedProfile: Flow<StudentProfileEntity?> = dao.getProfileFlow()
@@ -71,7 +75,7 @@ class AttendanceRepository(
             Result.failure(
                 Exception(
                     "Cannot connect to Classroom Gateway at ${RetrofitClient.getBaseUrlWithoutApi()}.\n" +
-                        "Please ensure phone Wi-Fi is connected to 'ATTENDANCE-GATEWAY'."
+                        "Please verify your classroom Wi-Fi connection and ESP32 IP address in Settings."
                 )
             )
         } catch (e: Exception) {
@@ -201,16 +205,16 @@ class AttendanceRepository(
             Result.failure(
                 Exception(
                     "Cannot connect to ESP32 Gateway at ${RetrofitClient.getBaseUrlWithoutApi()}.\n" +
-                        "Please ensure phone Wi-Fi is connected to 'ATTENDANCE-GATEWAY'."
+                        "Please verify phone Wi-Fi connection and ESP32 LAN IP in Settings."
                 )
             )
         } catch (e: SocketTimeoutException) {
             Result.failure(
-                Exception("Gateway response timed out. Please verify your connection to 'ATTENDANCE-GATEWAY' Wi-Fi.")
+                Exception("Gateway response timed out at ${RetrofitClient.getBaseUrlWithoutApi()}. Please verify your local Wi-Fi connection.")
             )
         } catch (e: UnknownHostException) {
             Result.failure(
-                Exception("Cannot resolve Classroom Gateway. Make sure phone is connected to 'ATTENDANCE-GATEWAY' (192.168.4.1).")
+                Exception("Cannot resolve ESP32 IP (${RetrofitClient.getBaseUrlWithoutApi()}). Please check the configured LAN IP.")
             )
         } catch (e: Exception) {
             Result.failure(Exception(e.message ?: "Failed to verify attendance signature."))
@@ -230,7 +234,7 @@ class AttendanceRepository(
                 Result.failure(Exception("ESP32 Health check failed (${response.code()})"))
             }
         } catch (e: ConnectException) {
-            Result.failure(Exception("Not connected to ESP32 Access Point (ATTENDANCE-GATEWAY)."))
+            Result.failure(Exception("Cannot reach ESP32 Gateway at ${RetrofitClient.getBaseUrlWithoutApi()}."))
         } catch (e: Exception) {
             Result.failure(Exception("ESP32 Gateway unreachable: ${e.message}"))
         }
@@ -322,7 +326,7 @@ class AttendanceRepository(
                 Result.failure(Exception("Failed to fetch current period from ESP32"))
             }
         } catch (e: Exception) {
-            Result.failure(Exception("Classroom network unavailable. Connect to 'ATTENDANCE-GATEWAY' Wi-Fi."))
+            Result.failure(Exception("Classroom network unavailable at ${RetrofitClient.getBaseUrlWithoutApi()}."))
         }
     }
 

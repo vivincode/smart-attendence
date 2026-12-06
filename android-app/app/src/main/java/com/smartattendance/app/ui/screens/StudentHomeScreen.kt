@@ -1,13 +1,21 @@
 package com.smartattendance.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -15,9 +23,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.smartattendance.app.ui.theme.EmeraldAccent
-import com.smartattendance.app.ui.theme.SkyPrimary
-import com.smartattendance.app.ui.theme.SkyPrimaryDark
+import com.smartattendance.app.ui.theme.*
 import com.smartattendance.app.ui.viewmodels.AttendanceViewModel
 import com.smartattendance.app.ui.viewmodels.AuthViewModel
 import com.smartattendance.app.ui.viewmodels.NetworkStatus
@@ -64,24 +70,24 @@ fun StudentHomeScreen(
         currentSession?.secondSessionOpen == true
 
     val activeWindowLabel = when {
-        currentSession?.isBreak == true -> "BREAK / LUNCH"
-        !isSessionActive -> "SESSION CLOSED"
-        currentSession?.activeWindow == "FIRST" || (currentSession?.firstSessionOpen == true && currentSession?.secondSessionOpen != true) -> "1ST SESSION OPEN"
-        currentSession?.activeWindow == "SECOND" || (currentSession?.secondSessionOpen == true && currentSession?.firstSessionOpen != true) -> "2ND SESSION OPEN"
-        currentSession?.activeWindow == "BOTH" -> "BOTH SESSIONS OPEN"
-        else -> "SESSION OPEN"
+        currentSession?.isBreak == true -> "Break / Lunch"
+        !isSessionActive -> "Attendance Closed"
+        currentSession?.activeWindow == "FIRST" || (currentSession?.firstSessionOpen == true && currentSession?.secondSessionOpen != true) -> "Attendance Active (1st Window)"
+        currentSession?.activeWindow == "SECOND" || (currentSession?.secondSessionOpen == true && currentSession?.firstSessionOpen != true) -> "Attendance Active (2nd Window)"
+        currentSession?.activeWindow == "BOTH" -> "Attendance Active (Both Windows)"
+        else -> "Attendance Active"
     }
 
     val currentPeriodNum = currentSession?.periodNumber ?: 0
     val currentPeriodText = when {
-        currentSession?.isBreak == true -> "Break / Lunch"
+        currentSession?.isBreak == true -> "Break Period"
         currentPeriodNum > 0 -> "Period $currentPeriodNum"
         else -> "No Active Period"
     }
     val subjectText = when {
         currentSession?.isBreak == true -> "Scheduled Break"
         currentPeriodNum > 0 -> currentSession?.session?.subject_name ?: "No Active Subject"
-        else -> "No Active Period"
+        else -> "No Class in Progress"
     }
     val teacherText = if (currentPeriodNum > 0) (currentSession?.session?.teacher_name ?: "--") else "--"
     val roomText = currentSession?.session?.room?.takeIf { it.isNotBlank() } ?: "E4-403"
@@ -91,45 +97,48 @@ fun StudentHomeScreen(
         "FIRST_SESSION_VERIFIED" -> "1st Session Verified (1/2)"
         "SECOND_SESSION_VERIFIED" -> "2nd Session Verified (1/2)"
         "ABSENT" -> "Absent"
-        else -> "Not Marked Yet"
+        else -> "Not Marked"
     }
 
-    val compactFinalBadge = when (finalAttendanceStatus) {
-        "PRESENT" -> "PRESENT ✓"
-        "FIRST_SESSION_VERIFIED", "SECOND_SESSION_VERIFIED" -> "1/2 VERIFIED"
-        "ABSENT" -> "ABSENT"
-        else -> "NOT MARKED"
-    }
-
-    // Device Registration Confirmation Dialog
+    // Device Registration Dialog
     if (showRegisterPrompt) {
         AlertDialog(
             onDismissRequest = { attendanceViewModel.dismissRegisterDevicePrompt() },
             icon = {
-                Icon(
-                    imageVector = Icons.Default.Security,
-                    contentDescription = null,
-                    tint = SkyPrimary,
-                    modifier = Modifier.size(32.dp)
-                )
+                Surface(
+                    color = PrimaryBlueContainer,
+                    shape = CircleShape,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = null,
+                            tint = PrimaryBlue,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
             },
             title = {
                 Text(
-                    text = "Register this device for attendance?",
+                    text = "Register Device Key",
                     fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
+                    fontSize = 18.sp,
+                    textAlign = TextAlign.Center
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "This device will be securely linked to your student account. Attendance can only be marked from this registered device.",
-                        fontSize = 13.sp
+                        text = "Link this device to your student account using hardware-backed Android Keystore cryptography.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "A hardware-backed asymmetric key pair (EC P-256) will be generated inside Android Keystore. Only the public key is sent to the classroom server.",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.outline
+                        text = "An EC P-256 key pair is securely generated inside your phone's Keystore. Only your public key is stored on the attendance gateway.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             },
@@ -140,7 +149,9 @@ fun StudentHomeScreen(
                             registrationFeedback = msg
                         }
                     },
-                    enabled = !isRegisteringDevice
+                    enabled = !isRegisteringDevice,
+                    shape = RoundedCornerShape(0.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
                 ) {
                     if (isRegisteringDevice) {
                         CircularProgressIndicator(
@@ -149,9 +160,9 @@ fun StudentHomeScreen(
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("REGISTERING...")
+                        Text("Registering...")
                     } else {
-                        Text("REGISTER DEVICE", fontWeight = FontWeight.Bold)
+                        Text("Register Device", fontWeight = FontWeight.SemiBold)
                     }
                 }
             },
@@ -160,7 +171,7 @@ fun StudentHomeScreen(
                     onClick = { attendanceViewModel.dismissRegisterDevicePrompt() },
                     enabled = !isRegisteringDevice
                 ) {
-                    Text("CANCEL")
+                    Text("Cancel")
                 }
             }
         )
@@ -173,15 +184,18 @@ fun StudentHomeScreen(
                     Column {
                         Text(
                             text = profile?.name ?: "Student",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Class: ${profile?.className ?: "ECE-C"} • Reg No: ${profile?.studentId ?: "--"}",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "CLASS: ${profile?.className ?: "ECE-C"} · REG: ${profile?.studentId ?: "--"}",
+                            fontSize = 11.sp,
+                            fontFamily = Mono,
+                            letterSpacing = 1.sp,
+                            color = BrutalCyan,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -192,15 +206,26 @@ fun StudentHomeScreen(
                         attendanceViewModel.refreshSession()
                         attendanceViewModel.syncDeviceBindingStatus(context, profile?.studentId)
                     }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh Session")
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Refresh",
+                            tint = Color.White
+                        )
                     }
                     IconButton(onClick = onNavigateToSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings")
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = "Settings",
+                            tint = Color.White
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                    containerColor = NavyDeep
+                ),
+                modifier = Modifier.drawBehind {
+                    drawRect(BrutalCyan, topLeft = Offset(0f, size.height - 4.dp.toPx()), size = Size(size.width, 4.dp.toPx()))
+                }
             )
         }
     ) { padding ->
@@ -209,68 +234,70 @@ fun StudentHomeScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 24.dp)
         ) {
+            // Network Status & Authoritative Classroom Clock Banner
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                // Network Status & Current Time/Date Banner
                 Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = when (networkStatus) {
-                            NetworkStatus.LOCAL_NETWORK -> Color(0xFFD1FAE5)
-                            NetworkStatus.ONLINE -> Color(0xFFDBEAFE)
-                            NetworkStatus.OFFLINE -> Color(0xFFFFE4E6)
-                        }
-                    ),
-                    shape = MaterialTheme.shapes.small
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        // Connection Pill
+                        val isOnline = networkStatus != NetworkStatus.OFFLINE
+                        Surface(
+                            color = if (isOnline) StatusSuccessBg else StatusNeutralBg,
+                            shape = RoundedCornerShape(0.dp),
+                            border = BorderStroke(2.dp, if (isOnline) StatusSuccessBorder else StatusNeutralBorder)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isOnline) Icons.Default.Wifi else Icons.Default.WifiOff,
+                                    contentDescription = null,
+                                    tint = if (isOnline) StatusSuccess else StatusNeutral,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (isOnline) "Device Connected" else "Device Offline",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isOnline) StatusSuccess else StatusNeutral
+                                )
+                            }
+                        }
+
+                        // Authoritative Time & Date
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = if (networkStatus != NetworkStatus.OFFLINE) Icons.Default.Wifi else Icons.Default.WifiOff,
+                                imageVector = Icons.Default.Schedule,
                                 contentDescription = null,
-                                tint = when (networkStatus) {
-                                    NetworkStatus.LOCAL_NETWORK -> Color(0xFF047857)
-                                    NetworkStatus.ONLINE -> Color(0xFF1D4ED8)
-                                    NetworkStatus.OFFLINE -> Color(0xFFBE123C)
-                                },
-                                modifier = Modifier.size(16.dp)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = when (networkStatus) {
-                                    NetworkStatus.LOCAL_NETWORK -> "CLASSROOM NETWORK CONNECTED"
-                                    NetworkStatus.ONLINE -> "ESP32 ONLINE"
-                                    NetworkStatus.OFFLINE -> "OUTSIDE CLASSROOM NETWORK"
-                                },
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = when (networkStatus) {
-                                    NetworkStatus.LOCAL_NETWORK -> Color(0xFF065F46)
-                                    NetworkStatus.ONLINE -> Color(0xFF1E40AF)
-                                    NetworkStatus.OFFLINE -> Color(0xFF9F1239)
-                                }
+                                text = "$authoritativeDate • $authoritativeTime",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "$authoritativeDate • $authoritativeTime",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color(0xFF0F172A)
-                        )
                     }
                 }
             }
@@ -281,9 +308,10 @@ fun StudentHomeScreen(
                 val isBoundActive = bindStatus == "ACTIVE"
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isBoundActive) Color(0xFFECFDF5) else Color(0xFFFFFBEB)
+                        containerColor = if (isBoundActive) StatusSuccessBg.copy(alpha = 0.5f) else StatusWarningBg.copy(alpha = 0.6f)
                     ),
                     shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(2.dp, if (isBoundActive) StatusSuccessBorder else StatusWarningBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -303,20 +331,20 @@ fun StudentHomeScreen(
                                 Icon(
                                     imageVector = if (isBoundActive) Icons.Default.VerifiedUser else Icons.Default.PhonelinkLock,
                                     contentDescription = null,
-                                    tint = if (isBoundActive) Color(0xFF047857) else Color(0xFFB45309),
+                                    tint = if (isBoundActive) StatusSuccess else StatusWarning,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = when (bindStatus) {
-                                        "ACTIVE" -> "DEVICE BOUND (${deviceBindingState?.securityLevel ?: "KEYSTORE"} EC P-256)"
-                                        "REVOKED" -> "DEVICE REVOKED BY ADMIN"
+                                        "ACTIVE" -> "DEVICE KEY REGISTERED (${deviceBindingState?.securityLevel ?: "KEYSTORE"})"
+                                        "REVOKED" -> "DEVICE ACCESS REVOKED"
                                         "BOUND_TO_OTHER_DEVICE" -> "BOUND TO ANOTHER PHONE"
-                                        "KEY_INVALIDATED" -> "BIOMETRIC KEY INVALIDATED"
+                                        "KEY_INVALIDATED" -> "KEY INVALIDATED"
                                         else -> "DEVICE NOT REGISTERED"
                                     },
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (isBoundActive) Color(0xFF065F46) else Color(0xFF92400E)
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isBoundActive) StatusSuccess else StatusWarning
                                 )
                             }
                             if (bindStatus == "NOT_REGISTERED" || bindStatus == "REVOKED") {
@@ -325,25 +353,26 @@ fun StudentHomeScreen(
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
                                     Text(
-                                        text = "REGISTER",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Black,
-                                        color = SkyPrimaryDark
+                                        text = "Register",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PrimaryBlue
                                     )
                                 }
                             }
                         }
 
                         val bannerDetail = registrationFeedback ?: deviceStatusMessage ?: when (bindStatus) {
-                            "ACTIVE" -> "Device ID: ${deviceBindingState?.deviceBindingId?.take(18) ?: "--"} • Model: ${deviceBindingState?.deviceModel ?: "--"}"
-                            "BOUND_TO_OTHER_DEVICE" -> "Attendance can only be marked from your registered phone. Contact Admin to revoke old device."
-                            "KEY_INVALIDATED" -> "Your biometric/device security configuration has changed. Please ask Admin to revoke and re-register this device."
-                            else -> "Register this device once to enable hardware-signed biometric attendance."
+                            "ACTIVE" -> "Hardware-backed EC P-256 key active • Model: ${deviceBindingState?.deviceModel ?: "--"}"
+                            "BOUND_TO_OTHER_DEVICE" -> "Attendance can only be marked from your registered phone. Contact faculty if phone changed."
+                            "KEY_INVALIDATED" -> "Security key invalidated due to biometric configuration change. Please re-register."
+                            else -> "Register this phone once to enable secure hardware-signed biometric attendance."
                         }
                         Text(
                             text = bannerDetail,
                             fontSize = 11.sp,
-                            color = if (isBoundActive) Color(0xFF047857) else Color(0xFF92400E)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 15.sp
                         )
                     }
                 }
@@ -352,287 +381,334 @@ fun StudentHomeScreen(
             // Current Class & Two-Stage Attendance Status Card
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = SkyPrimary),
-                    shape = MaterialTheme.shapes.extraLarge,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = MaterialTheme.shapes.large,
+                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
+                        // Header with Period Chip & Status Chip
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "CURRENT CLASS SESSION",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White.copy(alpha = 0.85f),
-                                letterSpacing = 0.8.sp
-                            )
+                            Surface(
+                                color = BrutalYellow,
+                                shape = RoundedCornerShape(0.dp)
+                            ) {
+                                Text(
+                                    text = currentPeriodText.uppercase(),
+                                    fontSize = 11.sp,
+                                    fontFamily = Mono,
+                                    letterSpacing = 1.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Ink,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (currentSession?.isManualOverride == true) {
                                     Surface(
-                                        color = Color(0xFF7C3AED),
-                                        shape = MaterialTheme.shapes.small
+                                        color = StatusWarningBg,
+                                        shape = RoundedCornerShape(0.dp),
+                                        border = BorderStroke(2.dp, StatusWarningBorder)
                                     ) {
                                         Text(
-                                            text = "TEMP WINDOW",
+                                            text = "MANUAL WINDOW",
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            color = StatusWarning,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
                                 Surface(
-                                    color = if (isSessionActive) EmeraldAccent else Color.White.copy(alpha = 0.25f),
-                                    shape = MaterialTheme.shapes.small
+                                    color = if (isSessionActive) StatusSuccessBg else StatusNeutralBg,
+                                    shape = RoundedCornerShape(0.dp),
+                                    border = BorderStroke(2.dp, if (isSessionActive) StatusSuccessBorder else StatusNeutralBorder)
                                 ) {
                                     Text(
                                         text = activeWindowLabel,
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        color = if (isSessionActive) StatusSuccess else StatusNeutral,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
                                 }
                             }
                         }
 
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.18f),
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                HomeInfoRow(label = "Current Time", value = authoritativeTime)
-                                HomeInfoRow(label = "Current Date", value = authoritativeDate)
-                                HomeInfoRow(label = "Current Period", value = currentPeriodText)
-                                HomeInfoRow(label = "Subject", value = subjectText)
-                                HomeInfoRow(label = "Teacher", value = teacherText)
-                                HomeInfoRow(label = "Room", value = roomText)
-                                HomeInfoRow(label = "Attendance Status", value = readableFinalStatus)
-                            }
-                        }
-
-                        if (remainingSeconds > 0) {
+                        // Subject Title & Meta
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "Active Window Closes in %02d:%02d".format(remainingSeconds / 60, remainingSeconds % 60),
+                                text = subjectText.uppercase(),
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Black,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Faculty: $teacherText • Room: $roomText",
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFDE047)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
+                        // Countdown Timer Pill (if active)
+                        if (remainingSeconds > 0) {
+                            Surface(
+                                color = StatusWarningBg,
+                                shape = RoundedCornerShape(0.dp),
+                                border = BorderStroke(2.dp, StatusWarningBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Timer,
+                                        contentDescription = null,
+                                        tint = StatusWarning,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Active Window Closes in %02d:%02d".format(remainingSeconds / 60, remainingSeconds % 60),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = StatusWarning
+                                    )
+                                }
+                            }
+                        }
+
+                        // Two-Stage Attendance Status Indicators
                         Surface(
-                            color = Color.Black.copy(alpha = 0.22f),
-                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(0.dp),
+                            border = BorderStroke(2.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                // 1st Session
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "1st Session (5m)",
+                                        text = "1st Session".uppercase(),
                                         fontSize = 10.sp,
-                                        color = Color.White.copy(alpha = 0.75f),
+                                        fontFamily = Mono,
+                                        letterSpacing = 1.sp,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Text(
-                                        text = if (firstSessionStatus == "VERIFIED") "VERIFIED ✓" else "NOT MARKED",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (firstSessionStatus == "VERIFIED") Color(0xFF4ADE80) else Color(0xFFFDE047),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = "2nd Session (5m)",
-                                        fontSize = 10.sp,
-                                        color = Color.White.copy(alpha = 0.75f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = if (secondSessionStatus == "VERIFIED") "VERIFIED ✓" else "NOT MARKED",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (secondSessionStatus == "VERIFIED") Color(0xFF4ADE80) else Color(0xFFFDE047),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = "Final Status",
-                                        fontSize = 10.sp,
-                                        color = Color.White.copy(alpha = 0.75f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = compactFinalBadge,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Black,
-                                        color = when (finalAttendanceStatus) {
-                                            "PRESENT" -> Color(0xFF4ADE80)
-                                            "FIRST_SESSION_VERIFIED", "SECOND_SESSION_VERIFIED" -> Color(0xFFFDE047)
-                                            else -> Color.White.copy(alpha = 0.9f)
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-
-                        if (isSessionActive) {
-                            Button(
-                                onClick = onNavigateToMarkAttendance,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color.White,
-                                    contentColor = SkyPrimaryDark
-                                ),
-                                shape = MaterialTheme.shapes.large,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                            ) {
-                                Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "VERIFY ATTENDANCE",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp
-                                )
-                            }
-                        } else {
-                            Surface(
-                                color = Color.White.copy(alpha = 0.15f),
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = "Attendance is currently closed.",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    OutlinedButton(
-                                        onClick = onNavigateToMarkAttendance,
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                                        modifier = Modifier.fillMaxWidth()
+                                    val isV1 = firstSessionStatus == "VERIFIED"
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.padding(top = 2.dp)
                                     ) {
-                                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("VIEW SESSION STATUS", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Icon(
+                                            imageVector = if (isV1) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                            contentDescription = null,
+                                            tint = if (isV1) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = if (isV1) "Verified" else "Not Marked",
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isV1) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
+
+                                VerticalDivider(
+                                    modifier = Modifier
+                                        .height(32.dp)
+                                        .padding(horizontal = 8.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant
+                                )
+
+                                // 2nd Session
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "2nd Session".uppercase(),
+                                        fontSize = 10.sp,
+                                        fontFamily = Mono,
+                                        letterSpacing = 1.sp,
+                                        maxLines = 1,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    val isV2 = secondSessionStatus == "VERIFIED"
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isV2) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                            contentDescription = null,
+                                            tint = if (isV2) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = if (isV2) "Verified" else "Not Marked",
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isV2) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+
+                                VerticalDivider(
+                                    modifier = Modifier
+                                        .height(32.dp)
+                                        .padding(horizontal = 8.dp),
+                                    color = MaterialTheme.colorScheme.outlineVariant
+                                )
+
+                                // Final Status
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.End
+                                ) {
+                                    Text(
+                                        text = "Result".uppercase(),
+                                        fontSize = 10.sp,
+                                        fontFamily = Mono,
+                                        letterSpacing = 1.sp,
+                                        maxLines = 1,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = readableFinalStatus,
+                                        fontSize = 12.sp,
+                                        maxLines = 2,
+                                        fontWeight = FontWeight.Bold,
+                                        color = when (finalAttendanceStatus) {
+                                            "PRESENT" -> StatusSuccess
+                                            "FIRST_SESSION_VERIFIED", "SECOND_SESSION_VERIFIED" -> StatusWarning
+                                            "ABSENT" -> StatusError
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
                             }
                         }
+
+                        // Main Action Button
+                        if (isSessionActive) {
+                            BrutalButton(
+                                text = "Verify Attendance",
+                                onClick = onNavigateToMarkAttendance,
+                                container = BrutalGreen,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            BrutalButton(
+                                text = "View Attendance Details",
+                                onClick = onNavigateToMarkAttendance,
+                                container = Color.White,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }
 
+            // Quick Access Section Header
             item {
-                Text(
-                    text = "Quick Access",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+                ) {
+                    Box(Modifier.size(14.dp).background(BrutalYellow).border(2.dp, Ink))
+                    Text(
+                        text = "QUICK ACCESS",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp,
+                        color = Ink
+                    )
+                }
             }
 
+            // Quick Access Grid - Row 1
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Card(
+                    QuickAccessCard(
+                        title = "Timetable",
+                        subtitle = "P1–P8 & Breaks",
+                        icon = Icons.Default.CalendarToday,
+                        iconTint = PrimaryBlue,
+                        iconBg = PrimaryBlueContainer,
                         onClick = onNavigateToTimetable,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.CalendarToday, contentDescription = null, tint = SkyPrimary)
-                            Text("Timetable", fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("P1–P8 & Breaks", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                    )
 
-                    Card(
+                    QuickAccessCard(
+                        title = "Analytics & 75%",
+                        subtitle = "Shortage Calculator",
+                        icon = Icons.Default.TrendingUp,
+                        iconTint = StatusSuccess,
+                        iconBg = StatusSuccessBg,
                         onClick = onNavigateToAnalytics,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.TrendingUp, contentDescription = null, tint = EmeraldAccent)
-                            Text("Analytics & 75%", fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Shortage Calculator", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                    )
                 }
             }
 
+            // Quick Access Grid - Row 2
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Card(
+                    QuickAccessCard(
+                        title = "History",
+                        subtitle = "Session logs",
+                        icon = Icons.Default.History,
+                        iconTint = SecondarySlate,
+                        iconBg = SecondarySlateContainer,
                         onClick = onNavigateToHistory,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.History, contentDescription = null, tint = SkyPrimary)
-                            Text("History", fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Session logs", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                    )
 
-                    Card(
+                    QuickAccessCard(
+                        title = "Profile",
+                        subtitle = "Student & Device Key",
+                        icon = Icons.Default.Person,
+                        iconTint = PrimaryBlue,
+                        iconBg = PrimaryBlueContainer,
                         onClick = onNavigateToProfile,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = SkyPrimary)
-                            Text("Profile", fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Student & Device Key", fontSize = 11.sp, color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                    )
                 }
             }
         }
@@ -640,27 +716,58 @@ fun StudentHomeScreen(
 }
 
 @Composable
-private fun HomeInfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+private fun QuickAccessCard(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        onClick = onClick,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
+        modifier = modifier
     ) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            color = Color.White.copy(alpha = 0.8f)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = value,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f)
-        )
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                color = iconBg,
+                shape = RoundedCornerShape(0.dp),
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title.uppercase(),
+                    fontWeight = FontWeight.Black,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

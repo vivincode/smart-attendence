@@ -1,9 +1,11 @@
 package com.smartattendance.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.FreeBreakfast
@@ -11,13 +13,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smartattendance.app.data.local.TimetableEntity
-import com.smartattendance.app.ui.theme.SkyPrimary
+import com.smartattendance.app.ui.theme.*
 import com.smartattendance.app.ui.viewmodels.TimetableViewModel
 
 private sealed class TimetableRowItem {
@@ -59,12 +60,21 @@ fun TimetableScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Weekly Timetable", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        text = "Weekly Timetable",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
             )
         }
     ) { padding ->
@@ -73,10 +83,11 @@ fun TimetableScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Spacer(modifier = Modifier.height(2.dp))
-            // Day selector tabs
+
+            // Day Selector Tabs
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -85,16 +96,26 @@ fun TimetableScreen(
                     FilterChip(
                         selected = day == selectedDay,
                         onClick = { timetableViewModel.selectDay(day) },
-                        label = { Text(day, fontWeight = FontWeight.SemiBold) }
+                        label = { Text(day, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PrimaryBlueContainer,
+                            selectedLabelColor = PrimaryBlue
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = day == selectedDay,
+                            borderColor = MaterialTheme.colorScheme.outline,
+                            selectedBorderColor = PrimaryBlue
+                        )
                     )
                 }
             }
 
             Text(
-                text = "PSG iTech • I Sem ECE-C (Venue: E4-403)",
+                text = "PSG iTech • I Sem BE ECE-C • Venue: E4-403",
                 fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.outline
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             // Timetable Period & Break Cards
@@ -109,14 +130,15 @@ fun TimetableScreen(
                             val item = rowItem.entity
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
                                 shape = MaterialTheme.shapes.medium,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(16.dp),
+                                        .padding(14.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -126,30 +148,31 @@ fun TimetableScreen(
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Surface(
-                                            color = SkyPrimary.copy(alpha = 0.12f),
-                                            shape = MaterialTheme.shapes.small
+                                            color = PrimaryBlueContainer,
+                                            shape = RoundedCornerShape(8.dp)
                                         ) {
                                             Text(
                                                 text = "P${item.periodNumber}",
-                                                color = SkyPrimary,
+                                                color = PrimaryBlue,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 12.sp,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                                             )
                                         }
 
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "${item.subjectName} (${item.subjectCode})",
-                                                fontSize = 14.sp,
+                                                fontSize = 13.sp,
                                                 fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = "${item.teacherName} • Room ${item.room}",
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.outline,
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -170,40 +193,39 @@ fun TimetableScreen(
 
                         is TimetableRowItem.BreakRow -> {
                             Surface(
-                                color = Color(0xFFFEF3C7),
-                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.FreeBreakfast,
                                             contentDescription = null,
-                                            tint = Color(0xFFB45309),
-                                            modifier = Modifier.size(18.dp)
+                                            tint = SecondarySlate,
+                                            modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = rowItem.title.uppercase(),
+                                            text = rowItem.title,
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color(0xFF92400E),
-                                            letterSpacing = 0.5.sp
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                     }
                                     Text(
                                         text = rowItem.timeRange,
                                         fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF92400E)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }

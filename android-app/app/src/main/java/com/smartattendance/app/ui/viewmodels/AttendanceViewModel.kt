@@ -81,10 +81,7 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
     private val _showRegisterDevicePrompt = MutableStateFlow(false)
     val showRegisterDevicePrompt: StateFlow<Boolean> = _showRegisterDevicePrompt.asStateFlow()
 
-    private val _showWifiDisconnectDialog = MutableStateFlow(false)
-    val showWifiDisconnectDialog: StateFlow<Boolean> = _showWifiDisconnectDialog.asStateFlow()
 
-    private var lastPromptedAttendanceKey: String? = null
 
     private val _isRegisteringDevice = MutableStateFlow(false)
     val isRegisteringDevice: StateFlow<Boolean> = _isRegisteringDevice.asStateFlow()
@@ -666,19 +663,8 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
         }
     }
 
-    /**
-     * Requirement 6: Trigger the Wi-Fi disconnect prompt only once per confirmed attendance action.
-     */
     fun onAttendanceRecordConfirmed(result: MarkAttendanceResult) {
-        val uniqueKey = "${result.studentCode}_${result.date}_${result.period}_${result.firstSession}_${result.secondSession}"
-        if (lastPromptedAttendanceKey != uniqueKey) {
-            lastPromptedAttendanceKey = uniqueKey
-            _showWifiDisconnectDialog.value = true
-        }
-    }
-
-    fun dismissWifiDisconnectDialog() {
-        _showWifiDisconnectDialog.value = false
+        // Attendance successfully confirmed; student remains connected to classroom network
     }
 
     fun onBiometricError(message: String) {

@@ -1240,7 +1240,7 @@ export const AdminDashboard: React.FC = () => {
                       <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
                     </span>
                   </div>
-                  <div className="text-[11px] text-emerald-700 mt-1 font-medium">192.168.4.1 (Online)</div>
+                  <div className="text-[11px] text-emerald-700 mt-1 font-medium">{gatewayHealth?.ipAddress || 'attendance.ecec'} (Online)</div>
                 </div>
                 <div className="h-1.5 w-full bg-emerald-100 rounded-full overflow-hidden">
                   <div className="h-full bg-emerald-500 rounded-full w-full" />
@@ -1370,12 +1370,12 @@ export const AdminDashboard: React.FC = () => {
                   {/* Hardware Telemetry Specs */}
                   <div className="space-y-2 text-xs font-medium">
                     <div className="flex justify-between py-1 border-b border-slate-800">
-                      <span className="text-slate-400">Access Point SSID:</span>
-                      <span className="font-mono font-bold text-emerald-300">SMART-ATTENDANCE</span>
+                      <span className="text-slate-400">Network Hostname:</span>
+                      <span className="font-mono font-bold text-emerald-300">attendance.ecec</span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-800">
                       <span className="text-slate-400">Gateway IP:</span>
-                      <span className="font-mono font-bold text-sky-400">192.168.4.1</span>
+                      <span className="font-mono font-bold text-sky-400">{gatewayHealth?.ipAddress || 'attendance.ecec'}</span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-slate-800">
                       <span className="text-slate-400">Biometric Engine:</span>
@@ -2517,7 +2517,7 @@ export const AdminDashboard: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1 font-mono">
-                  {gatewayHealth?.ipAddress || '192.168.4.1'}
+                  {gatewayHealth?.ipAddress || 'attendance.ecec'}
                 </div>
               </div>
             </Card3D>
@@ -2724,9 +2724,9 @@ export const AdminDashboard: React.FC = () => {
               </h3>
               <div className="space-y-0 text-xs divide-y divide-slate-100">
                 {[
-                  { label: 'Wi-Fi Access Point SSID', value: gatewayHealth?.ssid || 'SMART-ATTENDANCE', mono: true },
-                  { label: 'Gateway IP Address', value: gatewayHealth?.ipAddress || '192.168.4.1', mono: true, cls: 'text-emerald-700' },
-                  { label: 'Network Mode', value: gatewayHealth?.network === 'local' ? '100% Offline Classroom LAN' : (gatewayHealth?.network || 'LOCAL') },
+                  { label: 'Network Hostname', value: 'attendance.ecec', mono: true },
+                  { label: 'Gateway IP Address', value: gatewayHealth?.ipAddress || 'attendance.ecec', mono: true, cls: 'text-emerald-700' },
+                  { label: 'Network Mode', value: gatewayHealth?.network === 'local' ? 'Local Wi-Fi Network (Offline)' : (gatewayHealth?.network || 'LOCAL') },
                   { label: 'Class', value: gatewayHealth?.class || 'ECE-C' },
                   { label: 'Authoritative Date', value: gatewayHealth?.date || currentDateStr, mono: true },
                   { label: 'Authoritative Time', value: gatewayHealth?.time || currentTimeStr, mono: true, cls: 'text-sky-700' },

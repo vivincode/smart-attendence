@@ -1,8 +1,12 @@
 package com.smartattendance.app.ui.screens
 
-import androidx.compose.foundation.border
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,19 +26,13 @@ import com.smartattendance.app.biometric.BiometricAvailability
 import com.smartattendance.app.biometric.BiometricPromptManager
 import com.smartattendance.app.biometric.BiometricResult
 import com.smartattendance.app.data.remote.AttendanceChallengeResponse
-import com.smartattendance.app.ui.theme.EmeraldAccent
-import com.smartattendance.app.ui.theme.SkyPrimary
+import com.smartattendance.app.ui.theme.*
 import com.smartattendance.app.ui.viewmodels.AttendanceViewModel
 import com.smartattendance.app.ui.viewmodels.MarkAttendanceUiState
 
 /**
  * Two-Stage Cryptographic Classroom Attendance Verification Screen.
- * Flow:
- * 1. Ensures device has an active Android Keystore key pair bound to the student account.
- * 2. Requests a short-lived, single-use challenge from POST /api/attendance/challenge.
- * 3. Launches BiometricPrompt with CryptoObject(signature) to unlock the hardware private key.
- * 4. Signs canonical payload: SMART_ATTENDANCE_V1|<challengeId>|<studentRegisterNo>|<deviceBindingId>|<period>|<session>|<timestamp>
- * 5. Submits signature to POST /api/attendance/verify.
+ * Hardware-backed ECDSA signature challenge-response authentication.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,7 +75,7 @@ fun MarkAttendanceScreen(
         }
     }
 
-    // Collect BiometricPrompt results (CryptoObject signature unlock)
+    // Collect BiometricPrompt results
     LaunchedEffect(biometricPromptManager) {
         biometricPromptManager.promptResults.collect { result ->
             when (result) {
@@ -112,11 +110,11 @@ fun MarkAttendanceScreen(
                     attendanceViewModel.resetMarkState()
                 }
                 is BiometricResult.AuthenticationNotSet -> {
-                    errorMessage = "No biometric enrolled on this device. Please enroll a fingerprint or biometric in Android Settings."
+                    errorMessage = "No biometric enrolled on this phone. Please enroll a fingerprint in Android Settings."
                     attendanceViewModel.resetMarkState()
                 }
                 is BiometricResult.HardwareUnavailable -> {
-                    errorMessage = "Biometric hardware is currently unavailable on this device."
+                    errorMessage = "Biometric sensor is currently unavailable on this device."
                     attendanceViewModel.resetMarkState()
                 }
                 is BiometricResult.FeatureUnavailable -> {
@@ -141,24 +139,34 @@ fun MarkAttendanceScreen(
         AlertDialog(
             onDismissRequest = { attendanceViewModel.dismissRegisterDevicePrompt() },
             icon = {
-                Icon(
-                    imageVector = Icons.Default.Security,
-                    contentDescription = null,
-                    tint = SkyPrimary,
-                    modifier = Modifier.size(32.dp)
-                )
+                Surface(
+                    color = PrimaryBlueContainer,
+                    shape = CircleShape,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = null,
+                            tint = PrimaryBlue,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
             },
             title = {
                 Text(
-                    text = "Register this device for attendance?",
+                    text = "Register Device Key",
                     fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
+                    fontSize = 18.sp,
+                    textAlign = TextAlign.Center
                 )
             },
             text = {
                 Text(
-                    text = "This device will be securely linked to your student account. Attendance can only be marked from this registered device.",
-                    fontSize = 13.sp
+                    text = "Link this device to your student account using hardware-backed Android Keystore cryptography. Only your public key is sent to the classroom gateway.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             },
             confirmButton = {
@@ -168,9 +176,11 @@ fun MarkAttendanceScreen(
                             if (!ok) errorMessage = msg else errorMessage = null
                         }
                     },
-                    enabled = !isRegisteringDevice
+                    enabled = !isRegisteringDevice,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
                 ) {
-                    Text(if (isRegisteringDevice) "REGISTERING..." else "REGISTER DEVICE", fontWeight = FontWeight.Bold)
+                    Text(if (isRegisteringDevice) "Registering..." else "Register Device", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -178,7 +188,7 @@ fun MarkAttendanceScreen(
                     onClick = { attendanceViewModel.dismissRegisterDevicePrompt() },
                     enabled = !isRegisteringDevice
                 ) {
-                    Text("CANCEL")
+                    Text("Cancel")
                 }
             }
         )
@@ -191,9 +201,9 @@ fun MarkAttendanceScreen(
     }
 
     val windowDisplay = when (selectedWindow) {
-        "FIRST" -> "First Session (First 5 Minutes)"
-        "SECOND" -> "Second Session (Last 5 Minutes)"
-        else -> "First Session (First 5 Minutes)"
+        "FIRST" -> "1st Session (First 5m)"
+        "SECOND" -> "2nd Session (Last 5m)"
+        else -> "1st Session (First 5m)"
     }
 
     val isBusy = markState is MarkAttendanceUiState.Submitting ||
@@ -204,7 +214,7 @@ fun MarkAttendanceScreen(
             TopAppBar(
                 title = {
                     Text(
-                        "Verify Attendance",
+                        text = "Verify Attendance",
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp,
                         maxLines = 1,
@@ -223,7 +233,10 @@ fun MarkAttendanceScreen(
                     }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
             )
         }
     ) { padding ->
@@ -232,14 +245,16 @@ fun MarkAttendanceScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(scrollState)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Authoritative Classroom Clock Banner
+            // Authoritative Classroom Clock Card
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
-                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = MaterialTheme.shapes.large,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -249,48 +264,51 @@ fun MarkAttendanceScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
-                            text = "AUTHORITATIVE CLASSROOM TIME",
-                            color = Color(0xFF94A3B8),
+                            text = "AUTHORITATIVE GATEWAY TIME",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp
                         )
                         Text(
                             text = authoritativeTime,
-                            color = Color(0xFF38BDF8),
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Black
+                            color = PrimaryBlue,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "$authoritativeDate • Live Sync Active",
-                            color = Color(0xFF94A3B8),
+                            text = "$authoritativeDate • Local Time Sync Active",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp
                         )
                     }
 
                     if (remainingSeconds > 0) {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = Color(0x33F59E0B)),
+                        Surface(
+                            color = StatusWarningBg,
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.border(1.dp, Color(0x66F59E0B), RoundedCornerShape(10.dp))
+                            border = BorderStroke(1.dp, StatusWarningBorder)
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
                                     text = "CLOSES IN",
-                                    color = Color(0xFFFBBF24),
+                                    color = StatusWarning,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = formatTime(remainingSeconds),
-                                    color = Color(0xFFFBBF24),
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Black
+                                    color = StatusWarning,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
@@ -300,8 +318,10 @@ fun MarkAttendanceScreen(
 
             // Subject / Session Summary Card
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
-                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = MaterialTheme.shapes.large,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -317,144 +337,177 @@ fun MarkAttendanceScreen(
                         "${sessionData?.status ?: "NOT_STARTED"} (CLOSED)"
                     }
                     val readableFinal = when (finalAttendanceStatus) {
-                        "PRESENT" -> "PRESENT ✓"
+                        "PRESENT" -> "Present (Verified)"
                         "FIRST_SESSION_VERIFIED" -> "1st Session Verified (1/2)"
                         "SECOND_SESSION_VERIFIED" -> "2nd Session Verified (1/2)"
-                        "ABSENT" -> "ABSENT"
-                        else -> "NOT MARKED"
+                        "ABSENT" -> "Absent"
+                        else -> "Not Marked"
                     }
 
                     DetailRow(label = "Student", value = "${currentStudentId.ifBlank { "--" }} • $currentStudentName")
                     DetailRow(label = "Period", value = if (activePeriod > 0) "Period $activePeriod" else "No Active Period")
                     DetailRow(label = "Subject", value = if (activePeriod > 0) subjectName else "No Active Period")
-                    DetailRow(label = "Room", value = sessionData?.session?.room ?: "E4-403")
-                    DetailRow(label = "Attendance Window", value = windowDisplay)
+                    DetailRow(label = "Room / Venue", value = sessionData?.session?.room ?: "E4-403")
+                    DetailRow(label = "Selected Window", value = windowDisplay)
                     DetailRow(
-                        label = "Device Binding",
+                        label = "Device Key",
                         value = when (deviceBindingState?.status) {
-                            "ACTIVE" -> "ACTIVE (${deviceBindingState?.securityLevel ?: "KEYSTORE"} EC P-256)"
+                            "ACTIVE" -> "ACTIVE (${deviceBindingState?.securityLevel ?: "KEYSTORE"})"
                             "REVOKED" -> "REVOKED"
                             "BOUND_TO_OTHER_DEVICE" -> "BOUND TO OTHER PHONE"
                             "KEY_INVALIDATED" -> "KEY INVALIDATED"
                             else -> "NOT REGISTERED"
                         },
-                        valueColor = if (deviceBindingState?.status == "ACTIVE") EmeraldAccent else Color(0xFFD97706)
+                        valueColor = if (deviceBindingState?.status == "ACTIVE") StatusSuccess else StatusWarning
                     )
                     DetailRow(
                         label = "Session State",
                         value = sessionStateDisplay,
-                        valueColor = if (isSessionOpen) EmeraldAccent else MaterialTheme.colorScheme.error
+                        valueColor = if (isSessionOpen) StatusSuccess else StatusNeutral
                     )
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+
                     DetailRow(
-                        label = "First Session Status",
-                        value = if (firstSessionStatus == "VERIFIED") "VERIFIED ✓" else "NOT MARKED",
-                        valueColor = if (firstSessionStatus == "VERIFIED") EmeraldAccent else Color(0xFFD97706)
+                        label = "1st Session Status",
+                        value = if (firstSessionStatus == "VERIFIED") "Verified ✓" else "Not Marked",
+                        valueColor = if (firstSessionStatus == "VERIFIED") StatusSuccess else StatusNeutral
                     )
                     DetailRow(
-                        label = "Second Session Status",
-                        value = if (secondSessionStatus == "VERIFIED") "VERIFIED ✓" else "NOT MARKED",
-                        valueColor = if (secondSessionStatus == "VERIFIED") EmeraldAccent else Color(0xFFD97706)
+                        label = "2nd Session Status",
+                        value = if (secondSessionStatus == "VERIFIED") "Verified ✓" else "Not Marked",
+                        valueColor = if (secondSessionStatus == "VERIFIED") StatusSuccess else StatusNeutral
                     )
                     DetailRow(
-                        label = "Current Status",
+                        label = "Final Period Status",
                         value = readableFinal,
                         valueColor = when (finalAttendanceStatus) {
-                            "PRESENT" -> EmeraldAccent
-                            "FIRST_SESSION_VERIFIED", "SECOND_SESSION_VERIFIED" -> Color(0xFFD97706)
-                            else -> MaterialTheme.colorScheme.outline
+                            "PRESENT" -> StatusSuccess
+                            "FIRST_SESSION_VERIFIED", "SECOND_SESSION_VERIFIED" -> StatusWarning
+                            "ABSENT" -> StatusError
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
                 }
             }
 
-            // Session Window Selector (First Session vs Second Session)
-            Text(
-                text = "Select Attendance Window",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Row(
+            // Session Window Selector
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
-                    selected = selectedWindow == "FIRST",
-                    onClick = { attendanceViewModel.selectSessionWindow("FIRST") },
-                    label = {
-                        Text(
-                            "1st Session (First 5m)",
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = {
-                        if (firstSessionStatus == "VERIFIED") {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldAccent, modifier = Modifier.size(16.dp))
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
+                Text(
+                    text = "Select Attendance Window",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                FilterChip(
-                    selected = selectedWindow == "SECOND",
-                    onClick = { attendanceViewModel.selectSessionWindow("SECOND") },
-                    label = {
-                        Text(
-                            "2nd Session (Last 5m)",
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = {
-                        if (secondSessionStatus == "VERIFIED") {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = EmeraldAccent, modifier = Modifier.size(16.dp))
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedWindow == "FIRST",
+                        onClick = { attendanceViewModel.selectSessionWindow("FIRST") },
+                        label = {
+                            Text(
+                                "1st Session (Start 5m)",
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = {
+                            if (firstSessionStatus == "VERIFIED") {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = StatusSuccess, modifier = Modifier.size(16.dp))
+                            }
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PrimaryBlueContainer,
+                            selectedLabelColor = PrimaryBlue
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selectedWindow == "FIRST",
+                            borderColor = MaterialTheme.colorScheme.outline,
+                            selectedBorderColor = PrimaryBlue
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    FilterChip(
+                        selected = selectedWindow == "SECOND",
+                        onClick = { attendanceViewModel.selectSessionWindow("SECOND") },
+                        label = {
+                            Text(
+                                "2nd Session (End 5m)",
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = {
+                            if (secondSessionStatus == "VERIFIED") {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = StatusSuccess, modifier = Modifier.size(16.dp))
+                            }
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PrimaryBlueContainer,
+                            selectedLabelColor = PrimaryBlue
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selectedWindow == "SECOND",
+                            borderColor = MaterialTheme.colorScheme.outline,
+                            selectedBorderColor = PrimaryBlue
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
-            // Error / Status Banner
-            if (errorMessage != null) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+            // Compact Professional Error / Notice Banner
+            AnimatedVisibility(
+                visible = errorMessage != null,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                if (errorMessage != null) {
+                    Surface(
+                        color = StatusErrorBg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, StatusErrorBorder),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Icon(
-                                Icons.Default.Warning,
+                                Icons.Default.ErrorOutline,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
+                                tint = StatusError,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Verification Notice",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer
+                                text = errorMessage!!,
+                                color = StatusError,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = 16.sp,
+                                modifier = Modifier.weight(1f)
                             )
                         }
-                        Text(
-                            text = errorMessage!!,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Cryptographic Biometric Verification Button
             Button(
@@ -473,7 +526,7 @@ fun MarkAttendanceScreen(
                                     signature = signature,
                                     title = "Verify Attendance",
                                     subtitle = "Period ${challenge.period ?: activePeriod} • $subjectName",
-                                    description = "Authenticate with biometric to cryptographically sign attendance challenge."
+                                    description = "Authenticate with biometric sensor to cryptographically sign attendance challenge."
                                 )
                             }
                         }
@@ -489,39 +542,42 @@ fun MarkAttendanceScreen(
                     }
                 },
                 enabled = !isBusy,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PrimaryBlue,
+                    contentColor = Color.White
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(52.dp)
             ) {
                 when (markState) {
                     is MarkAttendanceUiState.RequestingChallenge -> {
                         CircularProgressIndicator(
                             color = Color.White,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("REQUESTING CHALLENGE...", fontWeight = FontWeight.Black, fontSize = 14.sp)
+                        Text("Requesting Challenge...", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     }
                     is MarkAttendanceUiState.Submitting -> {
                         CircularProgressIndicator(
                             color = Color.White,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("VERIFYING SIGNATURE...", fontWeight = FontWeight.Black, fontSize = 14.sp)
+                        Text("Verifying Signature...", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     }
                     else -> {
-                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "VERIFY ATTENDANCE",
-                            fontWeight = FontWeight.Black,
-                            fontSize = 15.sp,
-                            letterSpacing = 0.5.sp
+                            text = "Verify Attendance",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            letterSpacing = 0.3.sp
                         )
                     }
                 }
@@ -529,9 +585,11 @@ fun MarkAttendanceScreen(
 
             Text(
                 text = "Signs a single-use server challenge using your hardware-backed Android Keystore EC P-256 private key unlocked via BiometricPrompt.",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.outline,
-                textAlign = TextAlign.Center
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(horizontal = 8.dp)
             )
         }
     }
@@ -550,14 +608,14 @@ private fun DetailRow(
     ) {
         Text(
             text = label,
-            fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.outline
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = value,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
             color = if (valueColor != Color.Unspecified) valueColor else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

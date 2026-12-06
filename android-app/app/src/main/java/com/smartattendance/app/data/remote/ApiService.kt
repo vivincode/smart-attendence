@@ -4,8 +4,8 @@ import retrofit2.Response
 import retrofit2.http.*
 
 /**
- * Retrofit interface communicating directly with the ESP32 Direct Access Point REST API.
- * Base URL: http://192.168.4.1/api/
+ * Retrofit interface communicating directly with the ESP32 Local Network REST API.
+ * Base URL: http://<ESP32-LAN-IP>/api/
  *
  * Implements:
  * - GET  /api/health

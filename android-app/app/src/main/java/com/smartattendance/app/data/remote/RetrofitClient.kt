@@ -1,5 +1,6 @@
 package com.smartattendance.app.data.remote
 
+import android.content.Context
 import com.google.gson.GsonBuilder
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -12,14 +13,35 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
 /**
- * Retrofit HTTP Client configured for Direct ESP32 Access Point operation.
- * Default URL: http://192.168.4.1/api/
- * Standalone offline architecture: Zero external router / zero cloud / zero SAP / zero Firebase.
+ * Retrofit HTTP Client configured exclusively for direct ESP32 LAN IP communication.
+ * Connects to the ESP32 using its actual assigned local network IP address (e.g. http://192.168.31.36).
+ * IP address is centrally configurable and persists across app restarts via SharedPreferences.
+ * Standalone offline architecture: Works reliably without internet access or external domain resolution.
  */
 object RetrofitClient {
-    const val DEFAULT_ESP32_URL = "http://192.168.4.1"
+    private const val PREFS_NAME = "smart_attendance_network_prefs"
+    private const val KEY_ESP32_IP = "configured_esp32_lan_ip"
+
+    // Default LAN IP for classroom router ESP32-S3 station mode
+    const val DEFAULT_ESP32_URL = "http://192.168.31.36"
+
+    private var appContext: Context? = null
     private var baseUrl: String = "$DEFAULT_ESP32_URL/api/"
     private var currentToken: String? = null
+
+    /**
+     * Initializes RetrofitClient with application context to restore saved ESP32 LAN IP.
+     */
+    fun init(context: Context) {
+        appContext = context.applicationContext
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedIp = prefs.getString(KEY_ESP32_IP, null)
+        if (!savedIp.isNullOrBlank()) {
+            applyBaseUrl(savedIp)
+        } else {
+            applyBaseUrl(DEFAULT_ESP32_URL)
+        }
+    }
 
     fun getBaseUrl(): String = baseUrl
 
@@ -28,10 +50,19 @@ object RetrofitClient {
     }
 
     /**
-     * Configures the ESP32 base URL.
-     * Accepts: "http://192.168.4.1", "192.168.4.1", "http://192.168.4.1:80", etc.
+     * Configures the ESP32 LAN IP address for all Android API requests.
+     * Accepts: "http://192.168.31.36", "192.168.31.36", "192.168.1.50:80", etc.
      */
-    fun setBaseUrl(url: String) {
+    fun setBaseUrl(url: String, context: Context? = null) {
+        applyBaseUrl(url)
+        val ctx = context ?: appContext
+        ctx?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putString(KEY_ESP32_IP, getBaseUrlWithoutApi())
+            ?.apply()
+    }
+
+    private fun applyBaseUrl(url: String) {
         val trimmed = url.trim()
         val normalized = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
             trimmed
@@ -44,8 +75,8 @@ object RetrofitClient {
         retrofitInstance = null
     }
 
-    fun resetToDefault() {
-        setBaseUrl(DEFAULT_ESP32_URL)
+    fun resetToDefault(context: Context? = null) {
+        setBaseUrl(DEFAULT_ESP32_URL, context)
     }
 
     fun setAuthToken(token: String?) {
@@ -59,7 +90,7 @@ object RetrofitClient {
         val localTime = SimpleDateFormat("HH:mm:ss", Locale.US).format(now)
 
         val builder = original.newBuilder()
-            .header("X-Classroom-Network", "ESP32_DIRECT_AP")
+            .header("X-Classroom-Network", "LOCAL_LAN")
             .header("X-Device-Date", localDate)
             .header("X-Device-Time", localTime)
             .header("Accept", "application/json")

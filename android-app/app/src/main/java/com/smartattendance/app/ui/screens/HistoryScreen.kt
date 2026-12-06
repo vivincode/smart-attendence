@@ -1,10 +1,13 @@
 package com.smartattendance.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,8 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.smartattendance.app.ui.theme.EmeraldAccent
-import com.smartattendance.app.ui.theme.RoseError
+import com.smartattendance.app.ui.theme.*
 import com.smartattendance.app.ui.viewmodels.AttendanceViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,12 +52,21 @@ fun HistoryScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Attendance History", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        text = "Attendance History",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
             )
         }
     ) { padding ->
@@ -67,27 +78,63 @@ fun HistoryScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Spacer(modifier = Modifier.height(2.dp))
-            // Filters bar
+
+            // Filters Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.FilterList, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
+                Icon(
+                    imageVector = Icons.Default.FilterList,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
                 FilterChip(
                     selected = statusFilter == "ALL",
                     onClick = { statusFilter = "ALL" },
-                    label = { Text("All (${studentRecords.size})") }
+                    label = { Text("All (${studentRecords.size})", fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = PrimaryBlueContainer,
+                        selectedLabelColor = PrimaryBlue
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = statusFilter == "ALL",
+                        borderColor = MaterialTheme.colorScheme.outline,
+                        selectedBorderColor = PrimaryBlue
+                    )
                 )
                 FilterChip(
                     selected = statusFilter == "PRESENT",
                     onClick = { statusFilter = "PRESENT" },
-                    label = { Text("PRESENT") }
+                    label = { Text("Present", fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StatusSuccessBg,
+                        selectedLabelColor = StatusSuccess
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = statusFilter == "PRESENT",
+                        borderColor = MaterialTheme.colorScheme.outline,
+                        selectedBorderColor = StatusSuccess
+                    )
                 )
                 FilterChip(
                     selected = statusFilter == "ABSENT",
                     onClick = { statusFilter = "ABSENT" },
-                    label = { Text("ABSENT") }
+                    label = { Text("Absent", fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = StatusErrorBg,
+                        selectedLabelColor = StatusError
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = statusFilter == "ABSENT",
+                        borderColor = MaterialTheme.colorScheme.outline,
+                        selectedBorderColor = StatusError
+                    )
                 )
             }
 
@@ -99,17 +146,34 @@ fun HistoryScreen(
             ) {
                 if (filteredList.isEmpty()) {
                     item {
-                        Box(
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(32.dp),
-                            contentAlignment = Alignment.Center
+                                .padding(vertical = 32.dp)
                         ) {
-                            Text(
-                                "No attendance records found.",
-                                color = MaterialTheme.colorScheme.outline,
-                                fontSize = 13.sp
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EventBusy,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                                Text(
+                                    text = "No attendance records found.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
                 } else {
@@ -122,21 +186,23 @@ fun HistoryScreen(
                             "SECOND_SESSION_VERIFIED" -> "2ND SESSION"
                             else -> rec.status
                         }
-                        val badgeColor = when {
-                            isFullPresent -> EmeraldAccent
-                            isPartialPresent -> androidx.compose.ui.graphics.Color(0xFFD97706)
-                            else -> RoseError
+                        val (badgeBg, badgeBorder, badgeText) = when {
+                            isFullPresent -> Triple(StatusSuccessBg, StatusSuccessBorder, StatusSuccess)
+                            isPartialPresent -> Triple(StatusWarningBg, StatusWarningBorder, StatusWarning)
+                            else -> Triple(StatusErrorBg, StatusErrorBorder, StatusError)
                         }
 
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(16.dp),
+                                    .padding(14.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -148,33 +214,35 @@ fun HistoryScreen(
                                         text = "${rec.subjectName} (${rec.subjectCode})",
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${rec.date} • Period ${rec.period} • Timetable v${rec.timetableVersion}",
+                                        text = "${rec.date} • Period ${rec.period}",
                                         fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.outline,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "Verification: ${rec.authenticationMethod}",
                                         fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = PrimaryBlue
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
 
                                 Surface(
-                                    color = badgeColor.copy(alpha = 0.15f),
-                                    shape = MaterialTheme.shapes.small
+                                    color = badgeBg,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, badgeBorder)
                                 ) {
                                     Text(
                                         text = badgeLabel,
-                                        color = badgeColor,
-                                        fontSize = 11.sp,
+                                        color = badgeText,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
