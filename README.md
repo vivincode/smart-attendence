@@ -1,212 +1,157 @@
 # Smart Attendance System
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Classroom](https://img.shields.io/badge/Classroom-ECE--C%20(59%20Students)-brightgreen.svg)]()
-[![Architecture](https://img.shields.io/badge/Architecture-100%25%20Standalone%20%7C%20Zero--Cloud-orange.svg)]()
-[![Biometrics](https://img.shields.io/badge/Biometrics-Hardware%20Keystore%20ECDSA%20P--256-blueviolet.svg)]()
-[![Design](https://img.shields.io/badge/UI-Premium%20Glassmorphism-blue.svg)]()
+[![Class](https://img.shields.io/badge/Class-ECE--C%20(59%20Students)-brightgreen.svg)]()
+[![Works Offline](https://img.shields.io/badge/Internet-Not%20Required-orange.svg)]()
+[![Biometric Check-In](https://img.shields.io/badge/Check--In-Phone%20Fingerprint-blueviolet.svg)]()
 
-A complete, production-grade, offline-first Smart Classroom Attendance System engineered specifically for college classroom **ECE-C** (59 official PSG iTech students, Register Numbers: `715526106119`–`715526106177`, 8 configurable periods/day with morning and lunch breaks).
-
----
-
-## ⚡ Core Architectural Invariants
-
-* **100% Standalone & Zero Cloud**: Functions autonomously on a local classroom network, Wi-Fi router, or ESP32 SoftAP gateway. **Strictly zero reliance on external internet, SAP, Firebase, Supabase, or cloud servers.**
-* **Hardware Biometric & ECDSA P-256 Device Binding**: Native Android `BiometricPrompt` unlocking hardware Android Keystore keys (EC P-256) to sign single-use server challenges. **Zero biometric templates or private keys are EVER transmitted or stored on server disks.**
-* **Two-Stage Classroom Attendance**: Authoritative check-ins tracked across both 1st Session (start 5m) and 2nd Session (end 5m) windows.
-* **Timetable Immutability**: Historical attendance records are permanently coupled to the timetable version under which they were recorded. Modifying or restoring timetables creates a new version; past attendance remains immutable and tamper-proof.
-* **Real-Time Synchronous State**: Native WebSockets broadcast live session transitions (`NOT_STARTED` &rarr; `ACTIVE` &harr; `PAUSED` &rarr; `CLOSED`) and real-time live attendance roster updates across web and mobile clients.
-* **Premium Glassmorphic UI**: High-contrast, translucent frosted glass interfaces with dark navy backgrounds and zero clutter across Web and Mobile.
+A simple, fast, and tamper-proof classroom attendance system built for **Class ECE-C** (59 students). Students check in on their phones in seconds using their fingerprint, teachers see the live class list update right away, and **no internet connection is needed**.
 
 ---
 
-## 📂 Repository Layout
+## Why This Exists
+
+Taking roll call by hand wastes class time, and paper sheets or shared codes are easy to fake. Smart Attendance solves both problems:
+
+- **No Internet Needed:** A small Wi-Fi box in the classroom connects everyone locally — no cloud accounts, no mobile data, and no server lag.
+- **No Proxy Attendance:** Students confirm with their phone's fingerprint (or face unlock), and each account is locked to their own phone. Your fingerprint never leaves your phone.
+- **Two Quick Check-Ins:** Attendance opens for 5 minutes at the start of class and 5 minutes near the end, so everyone is present for the whole lecture.
+- **Live Updates:** Teachers watch students check in live on the web dashboard, and a mini screen + speaker on the classroom box announce updates in real time.
+- **Safe History:** Changing next week's timetable never alters or breaks past attendance records.
+
+---
+
+## How It Works
+
+```
+  1. Teacher starts class        2. Student taps "Mark"       3. Phone checks fingerprint      4. Saved & shown live
+  ┌─────────────────────┐        ┌─────────────────────┐      ┌──────────────────────────┐     ┌─────────────────────┐
+  │ Teacher clicks      │        │ Student connects to │      │ Phone asks for           │     │ Box beeps / speaks, │
+  │ "Start Attendance"  │  ───►  │ classroom Wi-Fi and │ ───► │ fingerprint and sends a  │ ───►│ teacher screen      │
+  │ on the dashboard.   │        │ opens the app.      │      │ secure "I'm here" proof. │     │ turns green live!   │
+  └─────────────────────┘        └─────────────────────┘      └──────────────────────────┘     └─────────────────────┘
+```
+
+1. **Connect in Class:** Students and the teacher connect to the classroom Wi-Fi (hosted by the small ESP32 hardware box or the classroom router).
+2. **Start the Period:** The teacher clicks **Start Attendance** on the web dashboard.
+3. **Tap & Scan:** Students open the Android app, tap **Mark Attendance**, and touch their phone's fingerprint sensor.
+4. **Instant Confirmation:**
+   - The student gets a green **"You're Marked!"** screen.
+   - The teacher's web page updates that student's row to **Present** right away.
+   - The classroom hardware box shows the updated count on its mini screen and plays a quick confirmation chime.
+
+---
+
+## Web Dashboard Screenshots
+
+The web dashboard gives **Teachers**, **Class Tutors**, **Admins**, and **Students** everything they need in one place.
+
+### Sign-In Screen
+Clean login page with one-click demo buttons so anyone can test all four roles right away.
+
+![Web Login Screen](docs/images/web-login.png)
+
+### Teacher Dashboard
+Teachers can start or pause a class session with one click, see how many students are present, and search or filter the 59-student list live.
+
+![Teacher Dashboard](docs/images/web-teacher-dashboard.png)
+
+### Admin Control Center
+Admins can monitor the classroom hardware box, open check-in windows, manage student accounts, and export attendance sheets as CSV files.
+
+![Admin Control Center](docs/images/web-admin-dashboard.png)
+
+### Student Web Portal
+Students can also view their attendance percentage, check the current period, and review their past check-ins from any browser on the classroom Wi-Fi.
+
+![Student Web Portal](docs/images/web-student-portal.png)
+
+---
+
+## Android App Screens
+
+Students use the Android app to check their timetable, view their attendance score, and mark attendance with their fingerprint.
+
+![Android App Screens](docs/images/android-app-screens.svg)
+
+---
+
+## Circuit Diagram & Classroom Hardware
+
+At the heart of the classroom setup is an affordable **ESP32** Wi-Fi board powered by any regular 5V USB phone charger or power bank. You can use the ESP32 by itself, or plug in the optional mini screen, speaker, and status lights below.
+
+![Classroom Hardware Circuit Diagram](docs/images/circuit-diagram.svg)
+
+### Parts & Connections
+
+| Part | What It Does | Connects To (ESP32 Pin) |
+| :--- | :--- | :--- |
+| **ESP32-WROOM-32** | Main classroom Wi-Fi brain | Powered via USB (5V) |
+| **0.96" OLED Screen** *(optional)* | Shows current period and Present / Absent count | `VCC → 3.3V`, `GND → GND`, `SDA → GPIO 21`, `SCL → GPIO 22` |
+| **MAX98357A Audio Amp + Speaker** *(optional)* | Plays voice & chime alerts when students check in | `VIN → 5V`, `GND → GND`, `BCLK → GPIO 26`, `LRC → GPIO 25`, `DIN → GPIO 27` |
+| **Green & Red LEDs** *(optional)* | Green flashes on check-in; Red flashes on error | `Green → GPIO 4`, `Red → GPIO 5` (with 220Ω resistors) |
+| **Piezo Buzzer** *(optional)* | Short confirmation beep | `GPIO 18` |
+
+---
+
+## Try It Out (Quick Start)
+
+### Demo Accounts
+You can log in with any of these ready-made accounts (or use the quick buttons on the login page):
+
+| Role | Username / Roll No. | Password | What You Can Do |
+| :--- | :--- | :--- | :--- |
+| **Student** | `715526106119` (up to `...177`) | `Demo@123` | View classes, check attendance history, mark attendance |
+| **Teacher** | `TEACHER001` | `Demo@123` | Start/pause class check-ins and watch the live roster |
+| **Tutor** | `TUTOR001` | `Demo@123` | Edit, publish, or restore class timetables |
+| **Admin** | `ADMIN001` | `Demo@123` | Manage students, hardware status, and export CSV reports |
+
+### 1. Run the Backend Server
+```bash
+cd backend
+npm install
+npm run seed    # Loads the 59 students, timetable, and sample data
+npm run dev     # Starts the server on http://localhost:5000
+```
+
+### 2. Run the Web Dashboard
+```bash
+cd web-dashboard
+npm install
+npm run dev     # Opens the dashboard on http://localhost:3000
+```
+
+### 3. Run the Android App
+1. Open the `android-app/` folder in **Android Studio**.
+2. Wait for the project to finish syncing, then click **Run** on an Android phone or emulator.
+3. In the app's **Settings** screen, point it to your server address (for example `http://10.0.2.2:5000` on an emulator, or `http://192.168.4.1` when connected to the ESP32).
+
+### 4. Set Up the ESP32 Box (Optional Hardware)
+1. Open `esp32/smart_attendance_esp32/smart_attendance_esp32.ino` in **Arduino IDE**.
+2. Install the **ESP32** board package and the **ArduinoJson** library.
+3. Select **ESP32 Dev Module**, plug in your board via USB, and click **Upload**.
+
+---
+
+## What's Inside Each Folder
 
 ```
 smart-attendance/
-├── android-app/             # Native Android Jetpack Compose Student App (Kotlin)
-│   ├── app/
-│   │   ├── src/main/java/com/smartattendance/app/
-│   │   │   ├── data/       # Room DB, Retrofit2 API client, Offline Repository
-│   │   │   ├── security/   # BiometricPromptManager (Biometrics & Keystore)
-│   │   │   ├── ui/         # Jetpack Compose Screens, ViewModels, Theme
-│   │   │   └── MainActivity.kt
-│   │   ├── src/main/res/   # Strings, Colors, Themes, Vector Assets
-│   │   ├── build.gradle.kts
-│   │   └── AndroidManifest.xml
-│   ├── build.gradle.kts
-│   └── settings.gradle.kts
-├── backend/                 # Node.js + TypeScript + Express + WebSockets + SQLite
-│   ├── src/
-│   │   ├── controllers/    # Auth, Attendance, Timetable, Reports, Admin, ESP32
-│   │   ├── services/       # 17-point Validation, Sessions, Timetable Versioning
-│   │   ├── database/       # Better-sqlite3 client (WAL mode) & 58-student Seeder
-│   │   ├── routes/         # Express routing definitions
-│   │   └── index.ts        # App entrypoint and WebSocket server
-│   ├── tests/              # Jest test suite (28 passing unit/integration tests)
-│   ├── package.json
-│   └── tsconfig.json
-├── database/                # Canonical Database Schema & Migrations
-│   ├── schema.sql          # Full SQLite DDL schema
-│   └── smart_attendance.db # Active SQLite database file
-├── web-dashboard/           # Vite + React 18 + TypeScript + Tailwind CSS Dashboard
-│   ├── src/
-│   │   ├── components/     # Layout, NetworkStatusBadge, LiveAttendanceWidget
-│   │   ├── pages/          # LoginPage, TeacherDashboard, TutorDashboard, AdminDashboard, StudentPortal
-│   │   ├── services/       # API & WebSocket client service
-│   │   └── App.tsx
-│   ├── index.html
-│   ├── package.json
-│   └── vite.config.ts
-├── esp32/                   # ESP32 Microcontroller Firmware (C++/Arduino)
-│   └── smart_attendance_esp32/
-│       └── smart_attendance_esp32.ino
-└── docs/                    # Architectural and Operational Documentation
-    ├── ARCHITECTURE.md     # System architecture & sequence diagrams
-    ├── API.md              # Complete REST & WebSocket specification
-    ├── ESP32_SETUP.md      # Flashing, SoftAP config & gateway wiring
-    ├── DATABASE.md         # ER diagram, schema details & versioning rules
-    └── DEMO.md             # 16-step demonstration guide
+├── android-app/     # Android student app (Kotlin + Jetpack Compose)
+├── web-dashboard/   # Web dashboards for Teachers, Tutors, Admins & Students
+├── backend/         # Local server that stores attendance & handles live updates
+├── database/        # SQLite database file and table layout
+├── esp32/           # Code for the ESP32 classroom Wi-Fi hardware box
+└── docs/            # Detailed technical guides and screenshots
 ```
 
 ---
 
-## 🔑 Demo Credentials
+## More Guides (For Developers)
 
-| Role | Username / Register No | Password | Purpose |
-| :--- | :--- | :--- | :--- |
-| **Student** | `715526106119` (or `25EC001`) | `Demo@123` | First student in ECE-C (Ritika S) |
-| **Students (All 59)** | `715526106119` – `715526106177` | `Demo@123` | Full 59-student cohort of ECE-C (PSG iTech) |
-| **Teacher** | `TEACHER001` | `Demo@123` | Active session management, live roster monitoring |
-| **Tutor** | `TUTOR001` | `Demo@123` | Timetable creation, drafts, publishing & restoring |
-| **Admin** | `ADMIN001` | `Demo@123` | Hardware ESP32 monitor, period timings, audit logs |
-
----
-
-## 🚀 Quick Start Guide
-
-### Prerequisites
-* **Node.js**: v18.0.0 or higher (v24 LTS recommended)
-* **npm**: v9.0.0 or higher
-* **Java SDK**: JDK 17 (for Android build)
-* **Android Studio**: Ladybug / Hedgehog or newer (optional for APK builds)
-* **Arduino IDE**: v2.x with ESP32 board support (optional for physical ESP32)
-
----
-
-### 1. Backend Service Setup
-
-```bash
-# Navigate to backend directory
-cd backend
-
-# Install dependencies
-npm install
-
-# Seed the database with all 58 students, active Period 2 session, and Timetable v1
-npm run seed
-
-# Run automated tests (28 integration & unit tests)
-npm test
-
-# Start backend development server (Port 5000)
-npm run dev
-```
-
-* Backend REST Server: `http://localhost:5000`
-* WebSocket Gateway: `ws://localhost:5000`
-* Database file: `database/smart_attendance.db`
-
----
-
-### 2. Web Dashboard Setup
-
-```bash
-# Navigate to web dashboard
-cd web-dashboard
-
-# Install dependencies
-npm install
-
-# Start Vite development server (Port 5173)
-npm run dev
-
-# Or compile production bundle
-npm run build
-npm run preview
-```
-
-* Web Dashboard URL: `http://localhost:5173`
-* Quick demo login buttons are provided on the login page for Student, Teacher, Tutor, and Admin.
-
----
-
-### 3. Android Student App Setup
-
-1. Open **Android Studio**.
-2. Select **Open an Existing Project** and browse to `android-app/`.
-3. Allow Gradle to sync dependencies (`Jetpack Compose`, `Room 2.6`, `Retrofit 2.11`, `AndroidX Biometric 1.2`).
-4. To test on emulator or physical device connected to classroom Wi-Fi:
-   * By default, emulator accesses host machine at `http://10.0.2.2:5000`.
-   * For physical classroom Wi-Fi or ESP32 SoftAP, enter your classroom gateway IP (e.g. `http://192.168.4.1:5000` or `http://192.168.1.100:5000`) in the in-app Network Settings screen.
-5. Build and run `app` on your Android device.
-
----
-
-### 4. ESP32 Hardware Gateway Setup
-
-1. Open `esp32/smart_attendance_esp32/smart_attendance_esp32.ino` in **Arduino IDE**.
-2. Install the **ESP32** board package from the Board Manager.
-3. Install the **ArduinoJson** (v6 or v7) library.
-4. Select board: **ESP32 Dev Module**.
-5. Connect your ESP32-WROOM-32 via USB and click **Upload**.
-6. The ESP32 broadcasts a Wi-Fi Access Point:
-   * **SSID**: `ESP32-ECEC-GATEWAY`
-   * **Password**: `ECEC@2025`
-   * **Gateway IP**: `192.168.4.1`
-
----
-
-## 🏛️ System Features & Highlights
-
-### 1. 17-Point Attendance Validation Engine
-Every attendance request undergoes strict multi-variable validation:
-1. Student account active and enrolled in ECE-C.
-2. Academic session is currently `ACTIVE` (not `NOT_STARTED`, `PAUSED`, or `CLOSED`).
-3. Matching active period number (1 through 8).
-4. Break period lockout (Rejects Period 91 Morning Break and Period 92 Lunch Break).
-5. Student belonging to registered section ECE-C.
-6. Active teacher assigned to subject and section.
-7. Subject assigned to period in active published timetable version.
-8. Attendance within period time window (+ grace period).
-9. Student has not already marked attendance for this period today.
-10. Hardware biometric authentication verified (`BIOMETRIC`).
-11. Device token / hardware fingerprint verified.
-12. Network origin verified to local classroom subnet (ESP32 AP or LAN).
-13. Tamper-evident timestamp sanity check.
-14. Timetable version snapshot recorded in attendance record.
-15. Real-time present counter atomic increment.
-16. WebSocket live broadcast to teacher dashboard (`ATTENDANCE_MARKED`).
-17. Immutable audit log entry generated with client IP.
-
-### 2. Timetable Immutability & Version Control
-* **Drafting**: Tutors can stage timetable edits in a `DRAFT` state without affecting current classes.
-* **Publishing**: Publishing a draft archives previous versions and increments the active version number.
-* **Historical Integrity**: Attendance records permanently capture their originating `timetable_version_id`.
-* **Restoring**: Restoring a previous version does **not** overwrite history; it clones the old version into a brand-new incremented version (e.g. restoring v1 creates v3).
-
-### 3. Native Hardware Biometrics
-* Android Jetpack Compose screens interact directly with `androidx.biometric.BiometricPrompt`.
-* The server stores only `biometric_enabled = 1`.
-* No fingerprint images, minutiae data, or biometric templates ever leave the device hardware enclave.
-
----
-
-## 📖 Further Documentation
-
-* [System Architecture & Sequence Diagrams](docs/ARCHITECTURE.md)
-* [Complete API & WebSocket Specifications](docs/API.md)
-* [ESP32 Firmware & Hardware Setup](docs/ESP32_SETUP.md)
-* [Database Schema & ER Diagrams](docs/DATABASE.md)
-* [16-Step End-to-End Demo Walkthrough](docs/DEMO.md)
+If you want to dive into the technical details:
+- [System Architecture](docs/ARCHITECTURE.md)
+- [API & Live Events Reference](docs/API.md)
+- [Database Structure](docs/DATABASE.md)
+- [ESP32 Flashing & Setup Guide](docs/ESP32_SETUP.md)
+- [Step-by-Step Demo Walkthrough](docs/DEMO.md)
