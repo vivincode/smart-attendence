@@ -46,25 +46,15 @@ Taking roll call by hand wastes class time, and paper sheets or shared codes are
 
 The web dashboard gives **Teachers**, **Class Tutors**, **Admins**, and **Students** everything they need in one place.
 
-### Sign-In Screen
-Clean login page with one-click demo buttons so anyone can test all four roles right away.
+| Sign-In Screen | Teacher Dashboard |
+| :---: | :---: |
+| <img src="docs/images/web-login.png" width="420" alt="Web Login Screen" /> | <img src="docs/images/web-teacher-dashboard.png" width="420" alt="Teacher Dashboard" /> |
+| *One-click demo buttons for all four roles* | *Start/pause sessions and watch the 59-student roster live* |
 
-![Web Login Screen](docs/images/web-login.png)
-
-### Teacher Dashboard
-Teachers can start or pause a class session with one click, see how many students are present, and search or filter the 59-student list live.
-
-![Teacher Dashboard](docs/images/web-teacher-dashboard.png)
-
-### Admin Control Center
-Admins can monitor the classroom hardware box, open check-in windows, manage student accounts, and export attendance sheets as CSV files.
-
-![Admin Control Center](docs/images/web-admin-dashboard.png)
-
-### Student Web Portal
-Students can also view their attendance percentage, check the current period, and review their past check-ins from any browser on the classroom Wi-Fi.
-
-![Student Web Portal](docs/images/web-student-portal.png)
+| Admin Control Center | Student Web Portal |
+| :---: | :---: |
+| <img src="docs/images/web-admin-dashboard.png" width="420" alt="Admin Control Center" /> | <img src="docs/images/web-student-portal.png" width="420" alt="Student Web Portal" /> |
+| *Hardware status, session windows & CSV exports* | *Live attendance score, current period & check-in history* |
 
 ---
 
